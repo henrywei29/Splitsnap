@@ -53,7 +53,13 @@ struct Scanner: View {
             Viewfinder(session: camera.session).ignoresSafeArea()
             LinearGradient(colors: [.black.opacity(0.75), .clear, .clear, .black.opacity(0.92)],
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            controls.id(language).disabled(scanning || camera.shooting)
+            Group {
+                if #available(iOS 26.0, *) {
+                    GlassEffectContainer(spacing: 12) { controls }
+                } else {
+                    controls
+                }
+            }.id(language).disabled(scanning || camera.shooting)
             if scanning {
                 Color.black.opacity(0.76).ignoresSafeArea()
                 VStack(spacing: 20) {
@@ -98,7 +104,7 @@ struct Scanner: View {
                 Spacer()
                 Button { settings = true } label: {
                     Image(systemName: "gearshape").font(.title3).frame(width: 46, height: 46)
-                        .background(.ultraThinMaterial, in: Circle())
+                        .cameraGlass(in: Circle())
                 }.accessibilityLabel(L("settings"))
             }.padding(.horizontal, 22)
             Spacer()
@@ -134,7 +140,7 @@ struct Scanner: View {
                                 .background(camera.zoom == factor ? Color.action : .clear, in: Circle())
                         }
                     }
-                }.padding(5).background(.black.opacity(0.6), in: Capsule()).padding(.top, 22)
+                }.padding(5).cameraGlass(in: Capsule(), interactive: false).padding(.top, 22)
             }
             ZStack {
                 Button { camera.capture() } label: {
@@ -148,14 +154,14 @@ struct Scanner: View {
                         VStack(spacing: 5) {
                             Image(systemName: "photo.on.rectangle").font(.title2)
                             Text(L("album")).font(.caption).lineLimit(1).minimumScaleFactor(0.65)
-                        }.frame(width: 82, height: 62)
+                        }.frame(width: 82, height: 62).cameraGlass(in: Capsule())
                     }
                     Spacer()
                     Button { history = true } label: {
                         VStack(spacing: 5) {
                             Image(systemName: "clock.arrow.circlepath").font(.title2)
                             Text(L("history")).font(.caption).lineLimit(1).minimumScaleFactor(0.65)
-                        }.frame(width: 82, height: 62)
+                        }.frame(width: 82, height: 62).cameraGlass(in: Capsule())
                     }
                 }.padding(.horizontal, 22)
             }.padding(.top, 26).padding(.bottom, 22)
@@ -178,6 +184,17 @@ struct Scanner: View {
                 failed = true
             }
             work = nil
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func cameraGlass(in shape: some Shape, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(interactive), in: shape)
+        } else {
+            background(.ultraThinMaterial, in: shape)
         }
     }
 }

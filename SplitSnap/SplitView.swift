@@ -34,7 +34,7 @@ struct SplitView: View {
                             Button { history = true } label: {
                                 Label(L("history"), systemImage: "clock.arrow.circlepath")
                             }
-                        }.font(.subheadline)
+                        }.font(.subheadline).selectionTools()
                         HStack {
                             Text(L("choose")).font(.headline).foregroundStyle(.secondary)
                             Spacer()
@@ -133,10 +133,22 @@ struct SplitView: View {
     }
 
     private func actionButton(_ text: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Text(text).font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 54)
-                .background(Color.action, in: Capsule())
-        }.padding(.horizontal, 26).padding(.vertical, 12).background(Color.page)
+        Group {
+            if #available(iOS 26.0, *) {
+                Button(action: perform) {
+                    Text(text).font(.headline).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.extraLarge)
+                .tint(.action)
+            } else {
+                Button(action: perform) {
+                    Text(text).font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 54)
+                        .background(Color.action, in: Capsule())
+                }
+            }
+        }.padding(.horizontal, 26).padding(.vertical, 12)
     }
 
     private func save() {
@@ -196,6 +208,17 @@ struct HistoryView: View {
 }
 
 private extension View {
+    @ViewBuilder
+    func selectionTools() -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 10) {
+                self.buttonStyle(.glass).buttonBorderShape(.capsule)
+            }
+        } else {
+            self
+        }
+    }
+
     func card() -> some View { background(Color.panel, in: RoundedRectangle(cornerRadius: 23)) }
 }
 
