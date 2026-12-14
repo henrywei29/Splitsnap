@@ -63,6 +63,7 @@ struct SimulatorCheck: View {
         let selected = [0,0,0,1,1,0,1,1,0]
         guard table.items.map(\.amount) == [880,980,610,580,1030,980,680,950,1680],
               table.items.first?.quantity == 4, table.items[1].name.contains("Pork"),
+              table.items[1].name.replacingOccurrences(of: " ", with: "").contains("农家小炒肉"),
               table.total == 8370, table.discount == 0,
               table.share(selecting: selected)?.total == 3240 else { throw Calculator.Failure.invalidData }
         var partial = table.emptySelection

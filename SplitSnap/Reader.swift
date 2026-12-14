@@ -66,12 +66,40 @@ enum Reader {
         request.recognitionLevel = .accurate
         request.automaticallyDetectsLanguage = true
         request.usesLanguageCorrection = true
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        try handler.perform([request])
+        let observations = request.results ?? []
+        func containsHan(_ text: String) -> Bool {
+            text.range(of: #"\p{Han}"#, options: .regularExpression) != nil
+        }
+
+        // A Latin-first pass can read the Chinese half of a bilingual dish as
+        // Latin letters. Recheck only mixed receipts, preserving the price boxes.
+        var chinese: [(CGRect, String)] = []
+        if observations.contains(where: { containsHan($0.topCandidates(1).first?.string ?? "") }) {
+            let retry = VNRecognizeTextRequest()
+            retry.recognitionLevel = .accurate
+            retry.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+            if (try? handler.perform([retry])) != nil {
+                chinese = (retry.results ?? []).compactMap { observation in
+                    guard let text = observation.topCandidates(1).first?.string, containsHan(text) else { return nil }
+                    return (observation.boundingBox, text)
+                }
+            }
+        }
 
         // Preserve columns until quantities, wrapped titles and totals have been matched.
-        let boxes: [[String: Any]] = (request.results ?? []).compactMap { observation in
-            guard let text = observation.topCandidates(1).first?.string else { return nil }
+        let boxes: [[String: Any]] = observations.compactMap { observation in
+            guard var text = observation.topCandidates(1).first?.string else { return nil }
             let box = observation.boundingBox
+            if !containsHan(text), !text.contains(where: { $0.isNumber }),
+               let match = chinese.first(where: { candidate in
+                   let overlap = candidate.0.intersection(box)
+                   return overlap.width * overlap.height > 0.65 * max(box.width * box.height,
+                                                                     candidate.0.width * candidate.0.height)
+               }) {
+                text = match.1
+            }
             return ["text": text, "x": box.minX, "y": 1 - box.midY, "h": box.height]
         }
         let lines: [String] = try Calculator.call("receiptLines", [boxes])
