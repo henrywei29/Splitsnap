@@ -152,10 +152,12 @@ struct SplitView: View {
     }
 
     private func save() {
+        let snapshot = bill
+        let selection = chosen
         saving = true
         Task {
             do {
-                try await ReceiptExport.save(bill)
+                try await ReceiptExport.save(snapshot, chosen: selection)
                 notice = "saved"
             } catch { notice = "saveError" }
             saving = false

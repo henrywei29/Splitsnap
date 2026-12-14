@@ -45,3 +45,5 @@
 "historyError" = "Unable to access history. Check available storage.";
 "leave" = "Close this bill? Saved selections stay in history.";
 "editHint" = "Rates are added before calculation. ≈ marks an inferred rate. Edits clear your selection.";
+"selectedPart" = "Selected items";
+"selectedDue" = "Your total";

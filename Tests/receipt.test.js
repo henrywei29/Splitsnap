@@ -124,3 +124,81 @@ test('numbered taxes and no space before percent',()=>{
     const r=parseReceipt('Rice 20.00\nTax1 6%\nTax2 2%\nSST3%');
     assert.equal(split(r,[1]).total,2220);
 });
+
+test('subtotal closes the item list but keeps taxes, discount and final total',()=>{
+    const r=parseReceipt('Soup 10.00\nSub-Total\n10.00\nSST 6% 0.60\nService 10% 1.00\nDiscount -0.50\nRounding 0.00\nTotal 11.10\nQR 11.10\nChange 0.00\nThank You and Please Come Again! 0.00');
+    assert.deepEqual(r.items.map(i=>i.name),['Soup']);
+    assert.equal(r.printed,1110);
+    assert.equal(split(r,[1]).total,1110);
+});
+test('model cannot turn footer prices or payment text into dishes',()=>{
+    const r=parseReceipt('Noodles 10.00\nTea 2.00\nSubtotal 12.00\nTotal 12.00\nQR 12.00\nThank You 0.00',
+        {items:[{name:'QR',quantity:1,amount:'12.00'},{name:'Thank You',quantity:1,amount:'0.00'}]});
+    assert.deepEqual(r.items.map(i=>i.name),['Noodles','Tea']);
+    assert.equal(r.usedAI,false);
+});
+test('missing extended price is recoverable only if quantity times unit agrees with subtotal',()=>{
+    const r=parseReceipt('4x Rice 2.20\n1x Pork 9.80\nSubtotal 18.60\nTotal 18.60');
+    assert.equal(r.items[0].amount,880);
+    assert.equal(split(r,[1,0]).total,220);
+    const normal=parseReceipt('4x Rice 8.80\n1x Pork 9.80\nSubtotal 18.60');
+    assert.equal(normal.items[0].amount,880);
+});
+test('curved bilingual receipt pairs offset unit and price columns and keeps repeated prices',()=>{
+    const {receiptLines}=require('../SplitSnap/Receipt.js');
+    const boxes=[];
+    const add=(x,y,text)=>boxes.push({x,y,text,h:26});
+    add(290,300,'Item'); add(600,315,'U.P (RM)'); add(745,295,'Price (RM)');
+    const dishes=['4x Fragrant Rice','lx Signature Stir-fried','1x Stir-Fried Broccoli',
+        '1x Tomato Scrambled Eggs','1x Pineapple Sweet &','1x ChongQing Spicy',
+        '1x Shredded Cabbage','1x Tea-Smoked Goose with','1x Boiled Fish with'];
+    const prices=['8.80','9.80','6.10','5.80','10.30','9.80','6.80','9.50','16.80'];
+    dishes.forEach((name,i)=>{
+        add(290,380+94*i,name);
+        add(650,370+94*i,i===0?'2.20':prices[i]);
+        add(810,[347,449,551,649,750,850,949,1046,1145][i],prices[i]);
+    });
+    add(290,411,'香米饭'); add(290,505,'Pork 农家小炒肉'); add(290,790,'Sour Chicken');
+    add(290,1160,'Green Sichuan'); add(290,1190,'Peppercorns');
+    add(630,1252,'Subtotal'); add(810,1276,'83.70'); add(630,1285,'Rounding');
+    add(810,1309,'0.00'); add(630,1318,'Total'); add(810,1340,'83.70');
+    add(630,1350,'QR'); add(810,1371,'83.70'); add(630,1380,'Change');
+    add(810,1402,'0.00'); add(360,1418,'Thank You');
+    const lines=receiptLines(boxes.reverse());
+    const r=parseReceipt(lines.join('\n'));
+    assert.deepEqual(r.items.map(i=>i.amount),[880,980,610,580,1030,980,680,950,1680]);
+    assert.match(r.items[1].name,/Signature Stir-fried Pork/);
+    assert.match(r.items[8].name,/Green Sichuan Peppercorns/);
+    assert.equal(r.printed,8370);
+    assert.equal(split(r,r.items.map(i=>i.quantity)).total,8370);
+});
+test('model cannot replace valid local dishes with a subtotal or a partial result',()=>{
+    const r=parseReceipt('4x Rice 2.20 8.80\n1x Pork 9.80\nSubtotal 18.60\nQR 18.60',
+        {items:[{name:'Dinner',quantity:1,amount:'18.60'},{name:'Rice',quantity:4,amount:'2.20'}]});
+    assert.deepEqual(r.items.map(i=>i.amount),[880,980]);
+});
+test('a dashed invoice reference is not a discount and the four selected dishes are 32.40',()=>{
+    const r=parseReceipt('Invoice : #4-00031415\nItem U.P (RM) Price (RM)\n4x Rice 2.20 8.80\n1x Pork 9.80\n1x Broccoli 6.10\n1x Eggs 5.80\n1x Chicken 10.30\n1x Spicy Chicken 9.80\n1x Cabbage 6.80\n1x Goose 9.50\n1x Fish 16.80\nSubtotal 83.70\nRounding 0.00\nTotal 83.70\nQR 83.70\nChange 0.00');
+    assert.equal(r.discount,0);
+    assert.equal(split(r,[0,0,0,1,1,0,1,1,0]).total,3240);
+    assert.equal(split(r,[4,1,1,1,1,1,1,1,1]).total,8370);
+});
+test('ignore implausible or unsupported OCR and model discounts',()=>{
+    const r=parseReceipt('Receipt #1-98765\nLunch 20.00\nSubtotal 20.00\nDiscount -350.00\nTotal 20.00',
+       {items:[{name:'Lunch',quantity:1,amount:'20.00'}],discount:'98765'});
+    assert.equal(r.discount,0);
+    assert.equal(split(r,[1]).total,2000);
+    const t=parseReceipt('Rice 5.00\nTea 5.00\nSubtotal 10.00\nTotal 10.00',
+        {items:[{name:'Rice',quantity:1,amount:'5.00'},{name:'Tea',quantity:1,amount:'5.00'}],discount:'5.00'});
+    assert.equal(t.discount,0);
+});
+test('a valid printed discount still reduces the selection',()=>{
+    const r=parseReceipt('Lunch 20.00\nSubtotal 20.00\nDiscount -2.00\nTotal 18.00');
+    assert.equal(split(r,[1]).total,1800);
+});
+test('plain receipts keep non-quantity rows and ordinary payment lines never become dishes',()=>{
+    const {receiptLines}=require('../SplitSnap/Receipt.js');
+    const rows=['1x Tea 3.00','Soup 12.00','1x Eggs 5.00','Total 20.00','QR 20.00'];
+    const r=parseReceipt(receiptLines(rows.map((text,i)=>({x:12,y:i*30,h:14,text}))).join('\n'));
+    assert.deepEqual(r.items.map(i=>i.name),['Tea','Soup','Eggs']);
+});

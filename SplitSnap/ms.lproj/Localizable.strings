@@ -45,3 +45,5 @@
 "historyError" = "Semak ruang storan untuk mengakses sejarah.";
 "leave" = "Tutup bil? Pilihan yang disimpan kekal dalam sejarah.";
 "editHint" = "Kadar dijumlahkan dahulu. ≈ menandakan anggaran. Suntingan mengosongkan pilihan.";
+"selectedPart" = "Pilihan anda";
+"selectedDue" = "Jumlah anda";

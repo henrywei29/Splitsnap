@@ -45,3 +45,5 @@
 "historyError" = "No se pudo acceder al historial. Comprueba el espacio.";
 "leave" = "¿Cerrar la cuenta? Las selecciones guardadas se conservan.";
 "editHint" = "Las tasas se suman. ≈ indica una tasa estimada. Editar borra la selección.";
+"selectedPart" = "Platos elegidos";
+"selectedDue" = "Tu total";

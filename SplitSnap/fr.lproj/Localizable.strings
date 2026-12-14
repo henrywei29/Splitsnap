@@ -45,3 +45,5 @@
 "historyError" = "Historique inaccessible. Vérifiez le stockage.";
 "leave" = "Fermer ce ticket ? Vos sélections restent dans l’historique.";
 "editHint" = "Les taux sont additionnés. ≈ indique un taux estimé. Modifier efface la sélection.";
+"selectedPart" = "Plats choisis";
+"selectedDue" = "Votre part";

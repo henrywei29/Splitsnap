@@ -76,10 +76,11 @@ jobs:
               sleep 1
             done
             cat "$DOCS/$mode.txt"
-            sleep 2
+            sleep 7
             xcrun simctl io "$UDID" screenshot "previews/$mode.png"
             grep -q '^PASS' "$DOCS/$mode.txt"
           done
+          cp "$DOCS"/{chosen,one-rice,entire}.png previews/
 
       - uses: actions/upload-artifact@v4
         if: always()

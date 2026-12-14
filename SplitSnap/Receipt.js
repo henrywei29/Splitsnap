@@ -33,22 +33,100 @@ function cents(text) {
     return Number.isSafeInteger(value) && value <= 999999999 ? value : null;
 }
 
+const subtotalLabel = /^(?:sub[\s.-]*t[o0]ta[l1i]|小计|小計|合計前|商品合计|sous-total|중간합계)/i;
+const totalLabel = /^(?:(?:grand|net|amount|balance|bill|final)\s*)?(?:total\b(?!\s+tax)|due\b|合计|合計|应付|應付|实付|實付|总计|總計|总额|總額|gesamt|합계|총액)/i;
+const paymentLabel = /^(?:qr\b|duitnow\b|rounding\b|change\b|thank\s*you\b|paid\b|payment\b|tender\b|找零|支付|收款|お釣り)/i;
+const quantityMark = /^(\d{1,3}|[il|])\s*[x×*](?=\s|[^\d]|$)/i;
+
+// Vision boxes use top-down coordinates here. A curved receipt can put the
+// right-hand total a full text height above its dish, even on the next OCR row.
+function receiptLines(boxes) {
+    const sorted = boxes.map(b=>({...b,text:b.text.trim()})).sort((a,b)=>a.y-b.y || a.x-b.x);
+    function ordinary(parts) {
+        const rows = [];
+        for (const box of parts) {
+            const last = rows[rows.length-1];
+            if (last && box.y-last[0].y < Math.max(last[0].h,box.h)*0.52) last.push(box);
+            else rows.push([box]);
+        }
+        return rows.map(row=>row.sort((a,b)=>a.x-b.x).map(b=>b.text).join(' '));
+    }
+    const anchors = sorted.filter(b=>quantityMark.test(b.text) || /^\d{1,3}k\b/i.test(b.text));
+    if (anchors.length < 2) return ordinary(sorted);
+    const first = anchors[0], last = anchors[anchors.length-1];
+    const footer = sorted.find(b=>b.y>last.y && (subtotalLabel.test(b.text) || totalLabel.test(b.text)));
+    const start = first.y - first.h*1.65;
+    const end = footer ? footer.y - footer.h*0.55 : last.y + last.h*1.55;
+    const header = ordinary(sorted.filter(b=>b.y<start));
+    const table = header.some(line=>/\bu\.?\s*p\b|unit\s*price|单价|單價/i.test(line));
+    if (!table && !sorted.some(b=>b.y>=start && b.y<end && /^\d+[.,]\d{2}$/.test(b.text)))
+        return ordinary(sorted);
+    const lines = anchors.map((anchor,i)=>{
+        const prev = anchors[i-1], next = anchors[i+1];
+        const words = [], prices = [];
+        for (const box of sorted) {
+            if (box.y < start || box.y >= end) continue;
+            const value = box.text;
+            // Don't append fragments of a damaged numeric column to a wrapped dish name.
+            if (box.x>anchor.x && /^(?:\d+[.,]|[iIl]O)$/.test(value)) continue;
+            const price = value.match(/(?:^|\s)((?:\d+[.,]\d{2}\s*)+)$/);
+            const title = price ? value.slice(0,price.index).trim() : value;
+            if (price && (!prev || box.y >= (prev.y+anchor.y)/2) &&
+                (!next || box.y < (anchor.y+next.y)/2)) {
+                prices.push({x:box.x,text:price[1]});
+            }
+            // A wrapped name can occupy several lines up to the next quantity.
+            if (title && box.y >= anchor.y-anchor.h*0.9 && (!next || box.y < next.y-next.h*0.9)
+                && !/^[\s_.-]+$/.test(title)) {
+                words.push({...box, y: Math.abs(box.y-anchor.y)<anchor.h*0.9 ? anchor.y : box.y, text:title});
+            }
+        }
+        const title = ordinary(words.sort((a,b)=>a.y-b.y)).join(' ').replace(/^[il|]\s*[x×*]/i,'1x').replace(/^(\d+)k\s/i,'$1x ');
+        return [title,...prices.sort((a,b)=>a.x-b.x).map(p=>p.text)].join(' ');
+    });
+    const tail = sorted.filter(b=>b.y>=end);
+    // Correct the vertical offset of the totals column relative to its labels.
+    if (footer && !/\d[.,]\d{2}/.test(footer.text)) {
+        const amount = tail.find(b=>b.x>footer.x && /^\d+[.,]\d{2}$/.test(b.text));
+        if (amount && Math.abs(amount.y-footer.y)<footer.h*1.35) {
+            const delta = amount.y-footer.y;
+            for (const b of tail) {
+                if (b.x>footer.x && /^\d+[.,]\d{2}$/.test(b.text)) b.y -= delta;
+            }
+        }
+    }
+    return [...header,...lines,...ordinary(tail.sort((a,b)=>a.y-b.y))];
+}
+
 function parseReceipt(source, model) {
     const text = source.normalize('NFKC');
     const symbol = (text.match(/(?:US\$|HK\$|S\$|NT\$|[$€£¥₩₹฿]|\b(?:RM|MYR|USD|CNY|JPY|SGD|EUR|HKD|KRW|AUD|GBP)(?=\b|\d))/i)||[''])[0].toUpperCase();
     const money = /(?:US\$|HK\$|S\$|NT\$|\b(?:RM|MYR|USD|CNY|JPY|SGD|EUR|HKD|KRW|AUD|GBP)(?=\b|\d)|[$€£¥₩₹฿])\s*|[元円원]\s*$/gi;
     const taxLabel = /^(?:(?:incl(?:uded)?\.?|excl\.?|sales|service|state|local|total)\s*)?(?:tax(?:es)?|sst|gst|vat|iva|tva|mwst|hst|pst|qst)(?=\b|\d)|^(?:含税|含稅|税|稅|消费税|消費税|内税|부가세)/i;
     const isIncluded = /(?:incl(?:uded)?\.?\s*(?:tax|gst|vat|sst)|(?:tax|gst|vat|sst)\s*incl|含税|含稅|税込|内税|TTC\b)/i.test(text);
-    const values = new Set();
+    const values = new Set(), dishValues = new Set();
+    let inSummary = false;
     const taxRates = [], serviceRates = [];
     let printedBase = 0, unratedTax = 0, unratedService = 0;
     let items = [], tax = 0, service = 0, discount = 0, printed = null, usedAI = false;
-    for (const raw of text.split(/\n/)) {
+    const rows = text.split(/\n/);
+    for (let index=0; index<rows.length; index++) {
+        const raw = rows[index];
         let row = raw.replace(money,'').trim();
         const serviceLabel = /^(?:service|svc|s\/c|tip\b|gratuity|服务费|服務費|小费|小費|サービス料|봉사료|propina)/i;
         const label = row.replace(/^\d+(?:[.,]\d+)?\s*%\s*/, '');
         const taxRow = taxLabel.test(label) || /^(?:city|county|municipal|federal|provincial)\s+tax\b/i.test(label);
         const serviceRow = !taxRow && serviceLabel.test(label);
+        const subtotal = subtotalLabel.test(label);
+        const total = totalLabel.test(label) && (items.length>0 || /\d[.,]\d{2}/.test(label));
+        if (subtotal || total || paymentLabel.test(label)) {
+            inSummary = true;
+            const next = (rows[index+1] || '').replace(money,'').trim();
+            if (!/\d[.,]\d{2}/.test(row) && /^\d+[.,]\d{2}$/.test(next)) {
+                row += ' '+next;
+                index++;
+            }
+        }
         const rated = row.includes('%');
         if (taxRow && /^total\s+tax/i.test(label) && (tax || taxRates.length)) continue;
         if (taxRow || serviceRow) {
@@ -65,10 +143,12 @@ function parseReceipt(source, model) {
         if (amount == null) continue;
         values.add(amount);
         let name = row.slice(0,last.index).trim();
-        if (/^(?:sub[\s-]?total|小计|小計|合計前|商品合计|sous-total|중간합계)/i.test(name)) {
+        if (subtotal) {
             printedBase = amount;
             continue;
         }
+        if (/^(?:invoice|receipt|order|table|date|time|tel|phone|no\.|单号|日期|电话|#)/i.test(name)) continue;
+        if (!inSummary && !taxRow && !serviceRow) dishValues.add(amount);
         if (!name) continue;
         if (taxRow) {
             tax += amount;
@@ -80,14 +160,17 @@ function parseReceipt(source, model) {
             if (!rated) unratedService += amount;
             continue;
         }
-        if (/^(?:discount|promo|coupon|优惠|折扣|折讓|折扣券|値引|rabais|remise|descuento|할인)/i.test(name) || name.endsWith('-')) { discount += amount; continue; }
-        if (/^(?:(?:grand|net|amount|balance|bill|final)\s*)?(?:total\b|due\b|合计|合計|应付|應付|实付|實付|总计|總計|总额|總額|gesamt|합계|총액)/i.test(name)) { printed = amount; continue; }
-        if (/^(?:cash|card|change|paid|visa|mastercard|payment|tender|receipt|order|table|date|time|tel|phone|invoice|rounding|balance|qty|no\.|现金|現金|找零|支付|收款|单号|日期|电话|数量|お預り|お釣り|現金)/i.test(name)) continue;
+        if (/^(?:discount|promo|coupon|优惠|折扣|折讓|折扣券|値引|rabais|remise|descuento|할인)/i.test(name)) { discount += amount; continue; }
+        if (name.endsWith('-')) continue;
+        if (totalLabel.test(name)) { printed = amount; continue; }
+        if (inSummary) continue;
+        if (/^(?:cash|card|change|paid|visa|mastercard|payment|tender|rounding|balance|qty|现金|現金|找零|支付|收款|数量|お預り|お釣り|現金)/i.test(name)) continue;
         if (!/[.,]\d{1,2}$/.test(last[1]) && !symbol && !/[元円원\u3400-\u9fff]/.test(raw)) continue;
         name = name.replace(/\s+@?\s*\d+[.,]\d{1,2}\s*$/,'').trim();
         const columns = name.match(/\s+(\d{1,3})(?:份|杯|个|個)?\s+(\d+)$/);
         if (columns && Number(columns[1]) * cents(columns[2]) === amount)
             name = name.slice(0,name.lastIndexOf(' ')).trim();
+        name = name.replace(/^[il|]\s*[x×*]/i, '1x');
         const prefix = name.match(/^(\d{1,3})(?:\s*[x×*]\s*|\s+)/i);
         const suffix = name.match(/(?:\s*[x×*]\s*|\s+)(\d{1,3})\s*(?:份|杯|个|個)?$/i);
         const quantity = Number(prefix?.[1] || suffix?.[1] || 1);
@@ -97,18 +180,29 @@ function parseReceipt(source, model) {
             items.push({name:name.trim(),quantity,amount});
     }
     const sum = list => list.reduce((s,i)=>s+i.amount,0);
+    // Treat a lone amount as a unit price only when that exactly reconciles
+    // the printed subtotal and there is a unique candidate.
+    const difference = printedBase - sum(items);
+    if (difference > 0) {
+        const candidates = items.filter(i=>(i.quantity-1)*i.amount===difference);
+        if (candidates.length===1) candidates[0].amount += difference;
+    }
     const matches = (list,t,s,d,p) => p != null && [0,t].includes(p-sum(list)-s+d);
     if (model?.items?.length) {
         const proposed = model.items.map(i=>({name:i.name.trim(),quantity:i.quantity,amount:cents(i.amount)}));
         const read = (s,fallback) => values.has(cents(s)) ? cents(s) : fallback;
-        const t=tax || read(model.tax,0), s=service || read(model.service,0), d=read(model.discount,discount);
+        const t=tax || read(model.tax,0), s=service || read(model.service,0);
         const p=printed ?? read(model.total,null);
-        if (proposed.every(i=>i.name && values.has(i.amount) && Number.isInteger(i.quantity) && i.quantity>0 && i.quantity<=999)
-            && (matches(proposed,t,s,d,p) || (!matches(items,tax,service,discount,printed) && proposed.length>=items.length))) {
-            items=proposed; tax=t; service=s; discount=d; printed=p; usedAI=true;
+        if (proposed.every(i=>i.name && !subtotalLabel.test(i.name) && !totalLabel.test(i.name)
+                && !paymentLabel.test(i.name) && dishValues.has(i.amount) && Number.isInteger(i.quantity) && i.quantity>0 && i.quantity<=999)
+            && (!printedBase || sum(proposed) === printedBase)
+            && (matches(proposed,t,s,discount,p) || (!matches(items,tax,service,discount,printed) && proposed.length>=items.length))) {
+            items=proposed; tax=t; service=s; printed=p; usedAI=true;
         }
     }
     const base = sum(items);
+    // An identifier or an OCR decimal error cannot be an applicable coupon.
+    if (discount > base) discount = 0;
     const withoutTax = base+(service || rateCharge(base,serviceRates))-discount;
     const included = (tax>0 || taxRates.length>0) && (printed === withoutTax ||
         (printed !== withoutTax+(tax || rateCharge(base,taxRates)) && (isIncluded || (usedAI && model.included === true))));
@@ -123,4 +217,4 @@ function parseReceipt(source, model) {
     return {items,symbol,tax,service,taxRates,serviceRates,taxInferred,serviceInferred,discount,printed,included,usedAI};
 }
 
-if (typeof module !== 'undefined') module.exports = {parseReceipt, split};
+if (typeof module !== 'undefined') module.exports = {parseReceipt, split, receiptLines};

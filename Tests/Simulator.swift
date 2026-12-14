@@ -17,6 +17,62 @@ struct SimulatorCheck: View {
         }.task { await check() }
     }
 
+    // A synthetic three-column ticket. Prices slope upward at the top and
+    // downward at the bottom, and the last item wraps onto three lines.
+    @MainActor private func tableImage() -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 2090), format: format).pngData { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1000, height: 2090))
+            func printLine(_ text: String, _ x: Int, _ y: Int) {
+                (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 36), .foregroundColor: UIColor.black
+                ])
+            }
+            printLine("Invoice : #4-00031415", 46, 45)
+            printLine("Item", 46, 142)
+            printLine("U.P (RM)", 565, 145)
+            printLine("Price (RM)", 760, 114)
+            let names = [
+                "4x Fragrant Rice\n香米饭", "1x Signature Stir-fried\nPork 农家小炒肉",
+                "1x Stir-Fried Broccoli\n清炒西兰花", "1x Tomato Scrambled Eggs\n番茄炒鸡蛋",
+                "1x Pineapple Sweet &\nSour Chicken", "1x ChongQing Spicy\nChicken",
+                "1x Shredded Cabbage\n手撕包菜", "1x Tea-Smoked Goose with\nChili",
+                "1x Boiled Fish with\nGreen Sichuan\nPeppercorns"
+            ]
+            let prices = ["8.80","9.80","6.10","5.80","10.30","9.80","6.80","9.50","16.80"]
+            for i in names.indices {
+                let y = 264 + i * 144
+                printLine(names[i], 46, y)
+                printLine(i == 0 ? "2.20" : prices[i], 622, y - 9)
+                printLine(prices[i], 835, y - 54 + i * 10)
+            }
+            for (i, label) in ["Subtotal","Rounding","Total","QR","Change"].enumerated() {
+                let y = 1610 + i * 65
+                printLine(label, 560, y)
+                printLine(i == 1 || i == 4 ? "0.00" : "83.70", 835, y + 28)
+            }
+            printLine("Thank You and Please Come Again!", 156, 1990)
+        }
+    }
+
+    @MainActor private func checkTable(_ folder: URL) async throws {
+        let table = try await Reader.scan(tableImage())
+        result = "Table: \(table.items.map(\.name)) \(table.items.map(\.amount)) total \(table.total)"
+        let selected = [0,0,0,1,1,0,1,1,0]
+        guard table.items.map(\.amount) == [880,980,610,580,1030,980,680,950,1680],
+              table.items.first?.quantity == 4, table.total == 8370, table.discount == 0,
+              table.share(selecting: selected)?.total == 3240 else { throw Calculator.Failure.invalidData }
+        var partial = table.emptySelection
+        partial[0] = 1
+        guard table.share(selecting: partial)?.total == 220 else { throw Calculator.Failure.invalidData }
+        for (name, counts) in [("chosen",selected), ("one-rice",partial), ("entire",table.emptySelection)] {
+            let image = try ReceiptExport.render(table, chosen: counts)
+            try image.pngData()?.write(to: folder.appending(path: name + ".png"))
+        }
+    }
+
     @MainActor private func check() async {
         UserDefaults.standard.set("zh-Hans", forKey: "language")
         let reload = ProcessInfo.processInfo.arguments.contains("-history")
@@ -36,9 +92,10 @@ struct SimulatorCheck: View {
                 guard receipt.items.count == 4, receipt.items.first?.quantity == 2,
                       let amounts = receipt.share(selecting: counts),
                       amounts.total == 1924 else { throw Calculator.Failure.invalidData }
+                try await checkTable(folder)
                 try SavedSelection.save(receipt, counts: counts, amounts: amounts)
                 bill = receipt
-                result = "PASS Vision OCR, JSCore, 19.24 total and local save"
+                result = "PASS Vision OCR, JSCore, 19.24, nine dishes 83.70, selected 32.40, one rice 2.20, exports and local save"
             }
         } catch {
             result = "FAIL \(error) \(result)"
