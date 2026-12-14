@@ -40,8 +40,13 @@ enum ReceiptExport {
                                 .foregroundStyle(selected ? blue : Color.gray.opacity(0.5))
                         }
                         VStack(alignment: .leading, spacing: 5) {
-                            row(item.name + "  ×\(item.quantity)", bill.money(item.amount))
-                                .fontWeight(selected ? .semibold : .regular)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(item.name).fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Text("×\(item.quantity)").font(.subheadline).monospacedDigit().fixedSize()
+                                Text(bill.money(item.amount)).monospacedDigit().fixedSize()
+                                    .frame(minWidth: 84, alignment: .trailing)
+                            }.fontWeight(selected ? .semibold : .regular)
                             if selected && chosen[i] < item.quantity {
                                 row(L("selectedPart") + "  ×\(chosen[i])", bill.money(share.lines[i]))
                                     .font(.subheadline.bold())

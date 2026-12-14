@@ -61,6 +61,16 @@ function receiptLines(boxes) {
     const table = header.some(line=>/\bu\.?\s*p\b|unit\s*price|单价|單價/i.test(line));
     if (!table && !sorted.some(b=>b.y>=start && b.y<end && /^\d+[.,]\d{2}$/.test(b.text)))
         return ordinary(sorted);
+    // When OCR misses "1x", a name aligned with a separate amount between
+    // two quantity rows still starts its own dish. Keep unpriced wraps attached.
+    for (const box of sorted) {
+        if (box.y <= first.y || box.y >= last.y || box.x > first.x+2.5*first.h ||
+            !/\p{L}/u.test(box.text) || anchors.some(a=>Math.abs(a.y-box.y)<1.6*Math.max(a.h,box.h))) continue;
+        const hasPrice = sorted.some(p=>p.x>box.x && Math.abs(p.y-box.y)<box.h &&
+            /^\d+[.,]\d{2}$/.test(p.text) && !anchors.some(a=>Math.abs(a.y-p.y)<a.h*1.5));
+        if (hasPrice || /\s\d+[.,]\d{2}$/.test(box.text)) anchors.push(box);
+    }
+    anchors.sort((a,b)=>a.y-b.y);
     const lines = anchors.map((anchor,i)=>{
         const prev = anchors[i-1], next = anchors[i+1];
         const words = [], prices = [];

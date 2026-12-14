@@ -35,7 +35,7 @@ struct SimulatorCheck: View {
             printLine("U.P (RM)", 565, 145)
             printLine("Price (RM)", 760, 114)
             let names = [
-                "4x Fragrant Rice\n香米饭", "1x Signature Stir-fried\nPork 农家小炒肉",
+                "4x Fragrant Rice\n香米饭", "Signature Stir-fried\nPork 农家小炒肉",
                 "1x Stir-Fried Broccoli\n清炒西兰花", "1x Tomato Scrambled Eggs\n番茄炒鸡蛋",
                 "1x Pineapple Sweet &\nSour Chicken", "1x ChongQing Spicy\nChicken",
                 "1x Shredded Cabbage\n手撕包菜", "1x Tea-Smoked Goose with\nChili",
@@ -62,7 +62,8 @@ struct SimulatorCheck: View {
         result = "Table: \(table.items.map(\.name)) \(table.items.map(\.amount)) total \(table.total)"
         let selected = [0,0,0,1,1,0,1,1,0]
         guard table.items.map(\.amount) == [880,980,610,580,1030,980,680,950,1680],
-              table.items.first?.quantity == 4, table.total == 8370, table.discount == 0,
+              table.items.first?.quantity == 4, table.items[1].name.contains("Pork"),
+              table.total == 8370, table.discount == 0,
               table.share(selecting: selected)?.total == 3240 else { throw Calculator.Failure.invalidData }
         var partial = table.emptySelection
         partial[0] = 1

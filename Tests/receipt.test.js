@@ -202,3 +202,14 @@ test('plain receipts keep non-quantity rows and ordinary payment lines never bec
     const r=parseReceipt(receiptLines(rows.map((text,i)=>({x:12,y:i*30,h:14,text}))).join('\n'));
     assert.deepEqual(r.items.map(i=>i.name),['Tea','Soup','Eggs']);
 });
+test('a missed quantity marker on a wrapped dish cannot merge it into the previous dish',()=>{
+    const {receiptLines}=require('../SplitSnap/Receipt.js');
+    const boxes = [[10,5,'Item'],[220,5,'U.P (RM)'],[320,5,'Price (RM)'],
+        [10,50,'4x Rice'],[220,46,'2.20'],[320,36,'8.80'],
+        [10,112,'Signature Stir-fried'],[10,134,'Pork'],[220,105,'9.80'],[320,95,'9.80'],
+        [10,172,'1x Spicy Chicken'],[220,171,'9.80'],[320,170,'9.80'],
+        [210,233,'Subtotal'],[320,238,'28.40']].map(([x,y,text])=>({x,y,h:15,text}));
+    const r=parseReceipt(receiptLines(boxes).join('\n'));
+    assert.deepEqual(r.items.map(i=>i.amount),[880,980,980]);
+    assert.equal(r.items[1].name,'Signature Stir-fried Pork');
+});
