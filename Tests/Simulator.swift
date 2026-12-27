@@ -7,11 +7,15 @@ struct SimulatorCheck: View {
     @AppStorage("appearance") private var appearance = Appearance.system
     @State private var bill: Receipt?
     @State private var history = false
+    @State private var showSettings = false
     @State private var result = "Checking receipt…"
 
     var body: some View {
         Group {
-            if mode == "-settings" || mode == "-system" {
+            if mode == "-settings" {
+                Color.page.ignoresSafeArea()
+                    .sheet(isPresented: $showSettings) { AppSettings() }
+            } else if mode == "-system" {
                 AppSettings()
             } else if history {
                 HistoryView()
@@ -124,6 +128,10 @@ struct SimulatorCheck: View {
                 bill = receipt
                 result = "PASS Vision 5 rows, 2 teas, 6% tax, rounded 54.40, single tea 1.60"
             } else if mode == "-settings" || mode == "-system" {
+                if mode == "-settings" {
+                    showSettings = true
+                    try await Task.sleep(for: .seconds(4))
+                }
                 appearance = mode == "-settings" ? .light : .system
                 result = "PASS set appearance \(appearance.rawValue)"
             } else if mode == "-review" || mode == "-rates" {

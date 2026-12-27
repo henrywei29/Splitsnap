@@ -92,6 +92,10 @@ jobs:
               sleep 8
               xcrun simctl io "$UDID" screenshot previews/closing-settled.png
             fi
+            if [ "$mode" = settings ]; then
+              sleep 15
+              xcrun simctl io "$UDID" screenshot previews/settings-settled.png
+            fi
             grep -q '^PASS' "$DOCS/$mode.txt"
           done
           cp "$DOCS"/{chosen,one-rice,entire}.png previews/
