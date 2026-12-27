@@ -67,6 +67,7 @@ enum ReceiptExport {
             row(bill.taxLabel, bill.money(amounts.tax))
             if amounts.service > 0 { row(bill.serviceLabel, bill.money(amounts.service)) }
             if amounts.discount > 0 { row(L("discount"), bill.money(-amounts.discount)) }
+            if let rounding = amounts.rounding { row(L("rounding"), bill.money(rounding)) }
             row(L(hasSelection ? "selectedDue" : "bill"), bill.money(amounts.total))
                 .font(.title3.bold()).foregroundStyle(.white)
                 .padding(16).background(blue, in: RoundedRectangle(cornerRadius: 14))

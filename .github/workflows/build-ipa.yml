@@ -60,7 +60,8 @@ jobs:
           sed -i '' 's/WindowGroup { Scanner()/WindowGroup { SimulatorCheck()/' SplitSnap/App.swift
           printf '\n' >> SplitSnap/App.swift
           cat Tests/Simulator.swift >> SplitSnap/App.swift
-          sed -i '' 's/State(initialValue: receipt.emptySelection)/State(initialValue: [0, 1, 1, 0])/' SplitSnap/SplitView.swift
+          sed -i '' 's/State(initialValue: receipt.emptySelection)/State(initialValue: receipt.items.count == 4 ? [0, 1, 1, 0] : receipt.items.map { $0.quantity })/' SplitSnap/SplitView.swift
+          sed -i '' 's/\.onChange(of: chosen)/.task { if ProcessInfo.processInfo.arguments.contains("-closing") { try? await Task.sleep(for: .milliseconds(600)); closing = true } }.onChange(of: chosen)/' SplitSnap/SplitView.swift
           xcodebuild -project SplitSnap.xcodeproj -scheme SplitSnap -configuration Debug \
             -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath "$PWD/.build/Smoke" \
             CODE_SIGNING_ALLOWED=NO build | tail -15
@@ -69,7 +70,7 @@ jobs:
           DOCS="$(xcrun simctl get_app_container "$UDID" "$ID" data)/Documents"
           mkdir -p "$DOCS" previews
           cp Tests/SampleReceipt.png "$DOCS/"
-          for mode in selection history; do
+          for mode in selection history closing review rates; do
             xcrun simctl launch --terminate-running-process "$UDID" "$ID" "-$mode"
             for i in {1..80}; do
               if test -f "$DOCS/$mode.txt"; then break; fi

@@ -31,6 +31,7 @@
 "tax" = "税額";
 "service" = "サービス料・チップ";
 "discount" = "割引";
+"rounding" = "端数調整";
 "total" = "お支払い額";
 "original" = "元の写真";
 "items" = "品名・数量・行合計";

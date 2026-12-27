@@ -19,6 +19,7 @@ struct Receipt: Codable {
     var taxInferred: Bool
     var serviceInferred: Bool
     var discount: Int
+    var rounding: Int?
     var printed: Int?
     var included: Bool
     var usedAI: Bool
@@ -26,7 +27,7 @@ struct Receipt: Codable {
     var subtotal: Int { items.reduce(0) { $0 + $1.amount } }
     var total: Int {
         let rate = serviceRates.reduce(0,+) + (included ? 0 : taxRates.reduce(0,+))
-        return subtotal + (subtotal * rate + 500_000) / 1_000_000 - discount
+        return subtotal + (subtotal * rate + 500_000) / 1_000_000 - discount + (rounding ?? 0)
     }
     var emptySelection: [Int] { Array(repeating: 0, count: items.count) }
     var mismatch: Bool { printed.map { $0 != total } ?? false }
@@ -64,6 +65,7 @@ struct Amounts: Codable {
     let tax: Int
     let service: Int
     let discount: Int
+    let rounding: Int?
     let total: Int
 }
 
@@ -84,6 +86,7 @@ struct SavedSelection: Codable, Identifiable {
 
     static func save(_ bill: Receipt, counts: [Int], amounts: Amounts) throws {
         var snapshot = bill
+        snapshot.rounding = amounts.rounding
         snapshot.items = bill.items.indices.compactMap { i in
             guard counts[i] > 0 else { return nil }
             return Dish(name: bill.items[i].name, quantity: counts[i], amount: amounts.lines[i])

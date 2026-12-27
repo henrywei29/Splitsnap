@@ -31,6 +31,7 @@
 "tax" = "税费";
 "service" = "服务费及小费";
 "discount" = "优惠";
+"rounding" = "取整调整";
 "total" = "应付合计";
 "original" = "查看小票原图";
 "items" = "菜名 · 数量 · 整行总价";

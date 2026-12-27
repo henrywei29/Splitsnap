@@ -22,9 +22,9 @@ struct BillEditor: View {
         NavigationStack {
             Form {
                 if let photo, let image = UIImage(data: photo) {
-                    DisclosureGroup(L("original")) {
-                        Image(uiImage: image).resizable().scaledToFit()
-                    }
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .accessibilityLabel(L("original"))
+                        .listRowInsets(EdgeInsets())
                 }
                 Section(L("items")) {
                     ForEach($draft.items) { $item in
@@ -54,6 +54,9 @@ struct BillEditor: View {
                     Toggle(L("includedTax"), isOn: $draft.included)
                     rateField("service", rates: $draft.serviceRates, printed: draft.service)
                     LabeledContent(L("discount")) { field("discount", value: $draft.discount) }
+                    if let rounding = draft.rounding, rounding != 0 {
+                        LabeledContent(L("rounding"), value: draft.money(rounding))
+                    }
                 }
                 Section {
                     if let price = draft.printed {
@@ -78,14 +81,16 @@ struct BillEditor: View {
 
     private func rateField(_ key: String, rates: Binding<[Int]>, printed: Int) -> some View {
         LabeledContent {
-            PriceField(amount: Binding(get: { rates.wrappedValue.reduce(0,+) },
-                                       set: { rates.wrappedValue = [$0] }), percent: true) { ok in
-                if ok {
-                    invalid.remove(key)
-                    if key == "tax" { draft.taxInferred = false } else { draft.serviceInferred = false }
-                } else { invalid.insert(key) }
+            HStack(spacing: 2) {
+                PriceField(amount: Binding(get: { rates.wrappedValue.reduce(0,+) },
+                                           set: { rates.wrappedValue = [$0] }), percent: true) { ok in
+                    if ok {
+                        invalid.remove(key)
+                        if key == "tax" { draft.taxInferred = false } else { draft.serviceInferred = false }
+                    } else { invalid.insert(key) }
+                }
+                Text("%").fixedSize()
             }
-            Text("%")
         } label: {
             Text(L(key))
             if printed > 0 { Text(draft.money(printed)) }

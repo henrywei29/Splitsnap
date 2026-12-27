@@ -31,6 +31,7 @@
 "tax" = "稅費";
 "service" = "服務費及小費";
 "discount" = "優惠";
+"rounding" = "取整調整";
 "total" = "應付合計";
 "original" = "查看收據原圖";
 "items" = "品名 · 數量 · 整行總價";

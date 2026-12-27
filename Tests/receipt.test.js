@@ -2,6 +2,58 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {parseReceipt, split} = require('../SplitSnap/Receipt.js');
 
+const sushi = [
+    'SST ID : A00-0000-123456', 'Table: A1 PAX: 2', 'Bill No.: 001-1234',
+    'Chawanmushi 1 RMG. 42','Tempura (S) 1 RM15.85','Yakiniku Don 1 RM15.85',
+    'Jo Unagi Sushi 1 RMIO. 19','Ocha 2 3, 02','Sub-Total RM51 .33',
+    '6% Gov Service Tax RM3,08','Total RM54.41','Rounding -RMO.OI','Total after Rounding RM54.40'
+].join('\n');
+test('RM prices split at decimal marks stay with their quantity column',()=>{
+    const r=parseReceipt(sushi);
+    assert.deepEqual(r.items.map(i=>[i.name,i.quantity,i.amount]),[
+        ['Chawanmushi',1,642],['Tempura (S)',1,1585],['Yakiniku Don',1,1585],
+        ['Jo Unagi Sushi',1,1019],['Ocha',2,302]
+    ]);
+    assert.equal(r.symbol,'RM');
+    assert.equal(split(r,[1,1,1,1,2]).subtotal,5133);
+});
+test('government service tax is tax once, registration numbers are never fees',()=>{
+    const r=parseReceipt(sushi);
+    assert.deepEqual(r.taxRates,[60000]);
+    assert.equal(r.tax,308);
+    assert.deepEqual(r.serviceRates,[]);
+    assert.equal(r.taxInferred,false);
+    assert.equal(r.included,false);
+    assert.equal(split(r,[0,0,0,0,1]).total,160);
+    const s=parseReceipt('SST ID: B12-3456-789\nMeal RM20.00\nSub-Total RM20.00\n6 % Gov. Service Tax\nRM1.20\nTotal RM21.20');
+    assert.equal(s.tax,120);
+    assert.deepEqual(s.taxRates,[60000]);
+});
+test('apply printed cash rounding once, only when every serving is selected',()=>{
+    const r=parseReceipt(sushi);
+    assert.equal(r.printed,5440);
+    const all=split(r,[1,1,1,1,2]);
+    assert.equal(all.rounding,-1);
+    assert.equal(all.total,5440);
+    assert.equal(split(r,[1,1,1,1,1]).total,5281);
+    assert.equal(split(r,[0,0,0,0,0]).total,0);
+    const up=parseReceipt('Tea RM3.03\nTotal RM3.03\nRounding RM0.02\nTotal after Rounding RM3.05');
+    assert.equal(split(up,[1]).total,305);
+    assert.equal(split(parseReceipt('Tea RM3.03\nRounding -RM3.00\nTotal RM0.03'),[1]).total,303);
+});
+test('a balanced RM receipt keeps the printed quantities when AI drops one',()=>{
+    const r=parseReceipt('Tea 2 RM3.02\nSubtotal RM3.02\nTotal RM3.02',
+        {items:[{name:'Tea',quantity:1,amount:'3.02'}],total:'3.02'});
+    assert.equal(r.items[0].quantity,2);
+});
+test('slightly tilted RM prices and quantities stay on their dish rows',()=>{
+    const {receiptLines}=require('../SplitSnap/Receipt.js');
+    const boxes=[['Egg','1','RMG. 42'],['Tea','2','RM3, 02']].flatMap((row,i)=>
+        row.map((text,j)=>({text,x:[10,400,460][j],y:30+i*36-[0,10,14][j],h:24})));
+    const r=parseReceipt(receiptLines(boxes).join('\n'));
+    assert.deepEqual(r.items,[{name:'Egg',quantity:1,amount:642},{name:'Tea',quantity:2,amount:302}]);
+});
+
 const cafe = '2 Iced tea 3.94 7.88\nBlueberry muffin 9.99\nLatte 5.25\nQuiche 10.99\nSubtotal 34.11\nTax 8.27% 2.82\nTip 18% 6.14\nTotal $43.07';
 test('selection from reference, keeping the printed line total', () => {
     const r = parseReceipt(cafe);

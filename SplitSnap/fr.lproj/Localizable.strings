@@ -31,6 +31,7 @@
 "tax" = "Taxes";
 "service" = "Service et pourboire";
 "discount" = "Remise";
+"rounding" = "Arrondi";
 "total" = "À payer";
 "original" = "Photo originale";
 "items" = "Plat · Quantité · Montant";

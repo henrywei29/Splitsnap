@@ -31,6 +31,7 @@
 "tax" = "Tax";
 "service" = "Service & tip";
 "discount" = "Discount";
+"rounding" = "Rounding";
 "total" = "Total due";
 "original" = "Original photo";
 "items" = "Item · Quantity · Line total";

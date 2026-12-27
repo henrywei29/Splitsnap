@@ -57,6 +57,19 @@ struct SplitView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { closing = true } label: { Image(systemName: "xmark") }.accessibilityLabel(L("close"))
+                        .popover(isPresented: $closing, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+                            VStack(spacing: 16) {
+                                Text(L("leave")).fixedSize(horizontal: false, vertical: true)
+                                Button(role: .destructive) {
+                                    closing = false
+                                    dismiss()
+                                } label: {
+                                    Text(L("new")).frame(maxWidth: .infinity)
+                                }.buttonStyle(.bordered).controlSize(.large)
+                            }
+                            .padding(18).frame(width: 276)
+                            .presentationCompactAdaptation(.popover)
+                        }
                 }
                 ToolbarItem(placement: .principal) {
                     if let amounts {
@@ -92,10 +105,6 @@ struct SplitView: View {
             }
         }
         .sheet(isPresented: $history) { HistoryView() }
-        .confirmationDialog(L("leave"), isPresented: $closing, titleVisibility: .visible) {
-            Button(L("new"), role: .destructive) { dismiss() }
-            Button(L("cancel"), role: .cancel) {}
-        }
         .alert(notice.map(L) ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button(L("ok"), role: .cancel) {}
         }
@@ -236,6 +245,7 @@ private struct Breakdown: View {
                 line(bill.taxLabel, amounts.tax)
                 if !bill.serviceRates.isEmpty { Divider(); line(bill.serviceLabel, amounts.service) }
                 if bill.discount > 0 { Divider(); line(L("discount"), -amounts.discount) }
+                if let rounding = amounts.rounding { Divider(); line(L("rounding"), rounding) }
             }.padding(.horizontal, 16).card()
             line(L("total"), amounts.total).font(.headline).padding(.horizontal, 16).card()
         }

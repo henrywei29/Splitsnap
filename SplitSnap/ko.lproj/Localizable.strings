@@ -31,6 +31,7 @@
 "tax" = "세금";
 "service" = "서비스료 및 팁";
 "discount" = "할인";
+"rounding" = "반올림 조정";
 "total" = "낼 금액";
 "original" = "원본 사진";
 "items" = "메뉴 · 수량 · 합계";

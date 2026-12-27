@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct SimulatorCheck: View {
+    private let mode = ["-history", "-closing", "-review", "-rates"].first {
+        ProcessInfo.processInfo.arguments.contains($0)
+    } ?? "-selection"
     @State private var bill: Receipt?
     @State private var history = false
     @State private var result = "Checking receipt…"
@@ -9,6 +12,8 @@ struct SimulatorCheck: View {
         Group {
             if history {
                 HistoryView()
+            } else if let bill, mode == "-review" || mode == "-rates" {
+                BillEditor(receipt: bill, photo: mode == "-review" ? sushiImage() : nil) { _ in }
             } else if let bill {
                 SplitView(receipt: bill, photo: nil)
             } else {
@@ -75,12 +80,50 @@ struct SimulatorCheck: View {
         }
     }
 
+    @MainActor private func sushiImage() -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 920, height: 870), format: format).pngData { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 920, height: 870))
+            func line(_ text: String, _ x: Int, _ y: Int) {
+                (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [
+                    .font: UIFont.monospacedSystemFont(ofSize: 38, weight: .regular), .foregroundColor: UIColor.black
+                ])
+            }
+            let names = ["Chawanmushi", "Tempura (S)", "Yakiniku Don", "Jo Unagi Sushi", "Ocha",
+                         "Sub-Total", "6% Gov Service Tax", "Total", "Rounding", "Total after Rounding"]
+            let prices = ["6.42","15.85","15.85","10.19","3.02","51.33","3.08","54.41","0.01","54.40"]
+            for i in names.indices {
+                let y = 55 + i * 74 + (i < 5 ? 0 : 40)
+                line(names[i], 50, y)
+                if i < 5 { line(i == 4 ? "2" : "1", 590, y - 9) }
+                line((i == 8 ? "-RM" : "RM") + prices[i], 690, y - (i < 5 ? 12 : 0))
+            }
+        }
+    }
+
     @MainActor private func check() async {
         UserDefaults.standard.set("zh-Hans", forKey: "language")
-        let reload = ProcessInfo.processInfo.arguments.contains("-history")
         let folder = URL.documentsDirectory
+        let sushi = folder.appending(path: "sushi.json")
         do {
-            if reload {
+            if mode == "-closing" {
+                let receipt = try await Reader.scan(sushiImage())
+                result = "Sushi: \(receipt.items) tax \(receipt.taxRates) total \(receipt.total) printed \(String(describing: receipt.printed))"
+                guard receipt.items.map(\.amount) == [642,1585,1585,1019,302],
+                      receipt.items.map(\.quantity) == [1,1,1,1,2],
+                      receipt.taxRates == [60000], receipt.serviceRates.isEmpty, receipt.tax == 308,
+                      receipt.total == 5440, receipt.printed == 5440, receipt.rounding == -1,
+                      receipt.share(selecting: [1,1,1,1,2])?.total == 5440,
+                      receipt.share(selecting: [0,0,0,0,1])?.total == 160 else { throw Calculator.Failure.invalidData }
+                try JSONEncoder().encode(receipt).write(to: sushi)
+                bill = receipt
+                result = "PASS Vision 5 rows, 2 teas, 6% tax, rounded 54.40, single tea 1.60"
+            } else if mode == "-review" || mode == "-rates" {
+                bill = try JSONDecoder().decode(Receipt.self, from: Data(contentsOf: sushi))
+                result = "PASS loaded editor fixture"
+            } else if mode == "-history" {
                 let entries = try SavedSelection.load()
                 guard entries.count == 1, entries.first?.amounts.total == 1924,
                       entries.first?.bill.items.count == 2 else { throw Calculator.Failure.invalidData }
@@ -102,7 +145,7 @@ struct SimulatorCheck: View {
         } catch {
             result = "FAIL \(error) \(result)"
         }
-        try? (result + "\n").write(to: folder.appending(path: reload ? "history.txt" : "selection.txt"),
+        try? (result + "\n").write(to: folder.appending(path: String(mode.dropFirst()) + ".txt"),
                                    atomically: true, encoding: .utf8)
     }
 }

@@ -31,6 +31,7 @@
 "tax" = "Cukai";
 "service" = "Servis dan tip";
 "discount" = "Diskaun";
+"rounding" = "Pembundaran";
 "total" = "Perlu dibayar";
 "original" = "Foto asal";
 "items" = "Item · Kuantiti · Jumlah";
