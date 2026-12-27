@@ -62,6 +62,7 @@ jobs:
           cat Tests/Simulator.swift >> SplitSnap/App.swift
           sed -i '' 's/State(initialValue: receipt.emptySelection)/State(initialValue: receipt.items.count == 4 ? [0, 1, 1, 0] : receipt.items.map { $0.quantity })/' SplitSnap/SplitView.swift
           sed -i '' 's/\.onChange(of: chosen)/.task { if ProcessInfo.processInfo.arguments.contains("-closing") { try? await Task.sleep(for: .milliseconds(600)); closing = true } }.onChange(of: chosen)/' SplitSnap/SplitView.swift
+          sed -i '' 's/\.scrollDismissesKeyboard/.defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-rates") ? .bottom : .top).scrollDismissesKeyboard/' SplitSnap/BillEditor.swift
           xcodebuild -project SplitSnap.xcodeproj -scheme SplitSnap -configuration Debug \
             -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath "$PWD/.build/Smoke" \
             CODE_SIGNING_ALLOWED=NO build | tail -15
@@ -79,6 +80,10 @@ jobs:
             cat "$DOCS/$mode.txt"
             sleep 7
             xcrun simctl io "$UDID" screenshot "previews/$mode.png"
+            if [ "$mode" = closing ]; then
+              sleep 8
+              xcrun simctl io "$UDID" screenshot previews/closing-settled.png
+            fi
             grep -q '^PASS' "$DOCS/$mode.txt"
           done
           cp "$DOCS"/{chosen,one-rice,entire}.png previews/

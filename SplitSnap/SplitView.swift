@@ -56,20 +56,7 @@ struct SplitView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { closing = true } label: { Image(systemName: "xmark") }.accessibilityLabel(L("close"))
-                        .popover(isPresented: $closing, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-                            VStack(spacing: 16) {
-                                Text(L("leave")).fixedSize(horizontal: false, vertical: true)
-                                Button(role: .destructive) {
-                                    closing = false
-                                    dismiss()
-                                } label: {
-                                    Text(L("new")).frame(maxWidth: .infinity)
-                                }.buttonStyle(.bordered).controlSize(.large)
-                            }
-                            .padding(18).frame(width: 276)
-                            .presentationCompactAdaptation(.popover)
-                        }
+                    Button { closing.toggle() } label: { Image(systemName: "xmark") }.accessibilityLabel(L("close"))
                 }
                 ToolbarItem(placement: .principal) {
                     if let amounts {
@@ -95,6 +82,24 @@ struct SplitView: View {
                     }.disabled(saved || empty || bill.subtotal == 0 || bill.discount > bill.subtotal || amounts.total < 0)
                         .opacity(empty ? 0.48 : 1)
                 }
+            }
+            .overlay(alignment: .topLeading) {
+                // Keep the source below the navigation bar so compact popovers leave × visible.
+                Color.clear.frame(width: 44, height: 1)
+                    .popover(isPresented: $closing, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+                        VStack(spacing: 16) {
+                            Text(L("leave")).fixedSize(horizontal: false, vertical: true)
+                            Button(role: .destructive) {
+                                closing = false
+                                dismiss()
+                            } label: {
+                                Text(L("new")).frame(maxWidth: .infinity)
+                            }.buttonStyle(.bordered).controlSize(.large).tint(.red)
+                        }
+                        .padding(18).frame(width: 276)
+                        .presentationCompactAdaptation(.popover)
+                    }
+                    .padding(.leading, 16)
             }
         }
         .onChange(of: chosen) { _, _ in savedCounts = nil }
