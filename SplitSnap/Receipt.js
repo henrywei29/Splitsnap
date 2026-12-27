@@ -55,7 +55,8 @@ function receiptLines(boxes) {
         return rows.map(row=>row.sort((a,b)=>a.x-b.x).map(b=>b.text).join(' '));
     }
     const anchors = sorted.filter(b=>quantityMark.test(b.text) || /^\d{1,3}k\b/i.test(b.text));
-    if (anchors.length < 2 || anchors.every(b=>/^\d+\s*x\s*[@\d]/i.test(b.text))) return ordinary(sorted);
+    if (anchors.length < 2 || anchors.every(b=>/^(?:\d+|[il|])\s*x\s*(?:$|[@\d]|(?:SR|ZRL?)\b)/i.test(b.text)))
+        return ordinary(sorted);
     const first = anchors[0], last = anchors[anchors.length-1];
     const footer = sorted.find(b=>b.y>last.y && (subtotalLabel.test(b.text) || totalLabel.test(b.text)));
     const start = first.y - first.h*1.65;
@@ -127,12 +128,15 @@ function tableRows(text, money) {
         /\b(?:price|total|amount|amt|harga|jumlah|u[./]p)\b/i.test(s) && !/^(?:sub|total|gst|sst|tax)/i.test(s));
     const numbered = header>=0 && /^bil\b/i.test(rows[header]);
     const netSales = header>=0 && /\bISS\s+EXC\s+D\s+SALE\b/i.test(rows[header]);
+    const quantityTable = header>=0 && /\b(?:qty|quantity|kuantiti)\b/i.test(rows[header]);
     const result = [];
     for (let i=header+1; i<rows.length; i++) {
         let line = rows[i].replace(/(\b(?:RM|MYR|USD|SGD)|[$€£¥₩])\s*(\d+)$/i,'$1$2.00')
             .replace(money,'').trim().replace(/(\d)\s*(?:SR(?:-0)?|ZRL?|ST|NS|SF|[STZ])\*?$/i,'$1')
             .replace(/^\d+\s+(?=(?:sub[ -]?)?total\b)/i,'').replace(/^\*+\s*(?=total)/i,'')
             .replace(/^nett?\s+amt\b/i,'Net Total').replace(/^(\d+)\s+(?:pcs?|glass|btl)\s+@/i,'$1 x ')
+            .replace(/^[il|]\s*x\s+(?=(?:SR|ZRL?|\d))/i,'1x ')
+            .replace(/\b(\d{1,3})\s*x\s+(?:SR|ZRL?)\s+(?=\d+[.,]\d+\s+\d+[.,]\d+$)/i,'$1 ')
             .replace(/^\d{5,}\s+(?=\p{L})/u,'').replace(/^(?:item|qty):?\s*\d+\s+(?=total|round)/i,'');
         if (numbered) line = line.replace(/^\d+\.?\s+/,'');
         if (netSales) {
@@ -140,6 +144,18 @@ function tableRows(text, money) {
             line = line.replace(/^(.+?)\s+\d+[.,]\d+\s+\d+\s+\d+\s+\d+\s+(\d+)\s+(\d+[.,]\d+)$/,'$2x $1 $3');
         }
         const prev = result[result.length-1];
+        // A narrow quantity column sometimes disappears completely. Only use
+        // exact unit/extended ratios in a quantity table with no printed count.
+        const pair = quantityTable && line.match(/^(?:(.+?)\s+)?(\d+[.,]\d{2})\s+(\d+[.,]\d{2})$/);
+        if (pair && !totalLabel.test(line) && !subtotalLabel.test(line)) {
+            const qty = cents(pair[3])/cents(pair[2]);
+            if (Number.isInteger(qty) && qty>0 && qty<=999) {
+                if (!pair[1]) line = qty+' x '+line;
+                else if (/^\p{L}/u.test(pair[1]) && !/\d$/.test(pair[1]) && !quantityMark.test(pair[1]) &&
+                         !/^(?:tax|gst|sst|service|discount|cash|change|round|payment)\b/i.test(pair[1]))
+                    line = qty+'x '+pair[1]+' '+pair[3];
+            }
+        }
         const barcode = line.match(/^[A-Z]*\d{5,}\s+(?:\d+[.,]\d+)?\s*[*×x](\d{1,3})\s+(\d+[.,]\d{2})$/i);
         if (barcode && prev && /\p{L}/u.test(prev)) {
             result.pop();

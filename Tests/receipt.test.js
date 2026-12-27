@@ -6,6 +6,21 @@ const {parseReceipt, split} = require('../SplitSnap/Receipt.js');
 // https://github.com/jsdnrs/ICDAR2019-SROIE
 // https://www.hasil.gov.my/wp-content/uploads/lhdn-garis-panduan-spesifik-e-invois.pdf
 const layouts = [
+    ['MY name above quantity and a tax code before the price', [
+        'Description Qty U.price Total TAX','Kopi','2 x SR 2.20 4.40','Take Away','lx ZRL 0.20 0.20',
+        'TOTAL 4.60'
+    ], [['Kopi',2,440],['Take Away',1,20]],460,[],[]],
+    ['MY missing quantity between description and two prices', [
+        'Description Qty U.price Total TAX','Cham (B)','2.20 4.40 SR','Take Away','0.20 0.40',
+        'Total QTY: 4','Total (Excluding GST) 4.54','GST payable (6%): 0.26','TOTAL 4.80'
+    ], [['Cham (B)',2,440],['Take Away',2,40]],480,[60000],[],true],
+    ['MY missing quantity on one line does not overwrite explicit quantities', [
+        'Description Qty U.price Total TAX','Coffee 2.50 7.50 SR','1x Milk Tea 3.00 3.00 SR',
+        '1x Fruit 2.00 4.00 ZR','Total 14.50'
+    ], [['Coffee',3,750],['Milk Tea',1,300],['Fruit',1,400]],1450,[],[]],
+    ['MY reversed duplicate amounts without quantity', ['Item Qty Total','SR I12345-Fish','$5.50 $5.50',
+        'Rice','$3.00 $3.00','Total Amount $8.50','GST $0.48','Nett Total $8.50'
+    ], [['Fish',1,550],['Rice',1,300]],850,[56471],[],true],
     ['ID integer till with subtotal, tender and change', ['Soup 2 30000','Sub Total 30000','Tunai 40000','Kembalian 10000'],
         [['Soup',2,3000000]],null,[],[]],
     ['MY GST rate only in tax summary, no cash as a dish', [
@@ -123,6 +138,17 @@ for (const [title,rows,items,total,tax,service,included=false] of layouts) {
         assert.equal(split(r,r.items.map(i=>i.quantity)).total,total??items.reduce((sum,item)=>sum+item[2],0));
     });
 }
+test('a non-integral ratio is not a quantity, and two unrelated numbers stay separate',()=>{
+    assert.equal(parseReceipt('DESCRIPTION QTY U.PRICE TOTAL\nRice 3.00 5.50\nTotal 5.50').items[0].quantity,1);
+    assert.equal(parseReceipt('Soup\n2.00 6.00\nTotal 6.00').items.length,0);
+});
+test('quantity marks in a separate central column do not displace the dish names',()=>{
+    const {receiptLines}=require('../SplitSnap/Receipt.js');
+    const boxes=[['Kopi','2 X','SR','2.20','4.40'],['Tea','1 X','ZRL','1.00','1.00']].flatMap(
+        (line,i)=>line.map((text,j)=>({text,x:j*100,y:30+i*24,h:15})));
+    const r=parseReceipt(['Description Qty U.Price Total TAX',...receiptLines(boxes),'TOTAL 5.40'].join('\n'));
+    assert.deepEqual(r.items.map(i=>[i.name,i.quantity,i.amount]),[['Kopi',2,440],['Tea',1,100]]);
+});
 
 const sushi = [
     'SST ID : A00-0000-123456', 'Table: A1 PAX: 2', 'Bill No.: 001-1234',
