@@ -3,6 +3,48 @@ const assert = require('node:assert/strict');
 const {parseReceipt, split} = require('../SplitSnap/Receipt.js');
 
 const weighted = 'Name Quantity Price Amount\nSpicy Pot\n0.435 58.00 RM25.23\nSubtotal RM25.2\n3\n';
+test('Vision rows preserve discount between two anchored dishes',()=>{
+    const {receiptLines}=require('../SplitSnap/Receipt.js');
+    const boxes=[['1x Tea','10.00'],['Item Discount','-2.00'],['1x Rice','8.00'],['Subtotal','16.00'],['Total','16.00']]
+        .flatMap((row,i)=>row.map((text,j)=>({text,x:10+j*240,y:40+i*30,h:16})));
+    const r=parseReceipt(receiptLines(boxes).join('\n'));
+    assert.equal(split(r,[1,0]).discount,200);
+    assert.equal(split(r,[0,1]).total,800);
+});
+test('discount before subtotal that is already in the item price',()=>{
+    const r=parseReceipt('Tea 8.00\nItem Discount 2.00\nRice 10.00\nSubtotal 18.00\nTotal 18.00');
+    assert.equal(split(r,[1,1]).total,1800);
+});
+test('voucher label, rate and saving printed across multiple lines',()=>{
+    const r=parseReceipt('Tea 8.00\nSubtotal 8.00\n优惠Voucher\n5%\n-RM0.40\nTotal 7.60');
+    assert.equal(split(r,[1]).total,760);
+    assert.equal(r.discountRate,50000);
+});
+test('delivery receipt with stacked voucher, discount and inactive tax row',()=>{
+    const r=parseReceipt('Meal RM50.10\nSubtotal RM50.10\nVoucher RM -14.00\nDiscount RM -10.02\nService Tax (6%) RM 0.00\nOrder total RM26.08');
+    assert.equal(r.printed,2608);
+    assert.equal(split(r,[1]).discount,2402);
+    assert.equal(split(r,[1]).total,2608);
+    assert.equal(split(r,[1]).tax,0);
+});
+test('discount plus delivery fee with a second service tax at zero',()=>{
+    const r=parseReceipt('Meal RM 40.20\nSubtotal RM 40.20\nDelivery fee RM 2.99\nDiscount RM -4.02\nService Tax (6%) RM 2.41\nService Tax (8%) RM 0.00\nOrder total RM 41.58');
+    assert.equal(r.printed,4158);
+    assert.deepEqual(r.taxRates,[60000]);
+    assert.equal(split(r,[1]).total,4158);
+    assert.equal(split(r,[1]).service,299);
+});
+test('rate-only voucher with explicit zero saving does not take money off',()=>{
+    assert.equal(split(parseReceipt('Cake 10.00\nSubtotal 10.00\nVoucher 10% 0.00'),[1]).total,1000);
+});
+test('two equal item and total discount lines should not double deduct',()=>{
+    const r=parseReceipt('Toast 10.00\nItem Discount 1.00\nTea 8.00\nSubtotal 17.00\nDiscount 1.00\nTotal 17.00');
+    assert.equal(split(r,[1,1]).total,1700);
+});
+test('row with zero discount followed by useful voucher',()=>{
+    const r=parseReceipt('Tea 8.00\nSubtotal 8.00\nVoucher 0.00\nCoupon -1.00\nTotal 7.00');
+    assert.equal(split(r,[1]).total,700);
+});
 test('promo under a quantity and barcode row, then stacked card discounts',()=>{
     const r=parseReceipt('3X 12345678 10.35SR\nNoodles @3.45\nITEM PROMO @2.89 -1.68\n1X 23456789 12.00SR\nFruit\nMEMBER DISC -2.00\n@10.00\nSTORE CARD DISC -0.50\n@9.50\nSUB-TOTAL 18.17\nTotal 18.17');
     assert.deepEqual(r.items.map(i=>i.name),['Noodles','Fruit']);

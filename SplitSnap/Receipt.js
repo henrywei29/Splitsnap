@@ -79,6 +79,9 @@ function receiptLines(boxes) {
     if (anchors.length < 2 || anchors.every(b=>/^(?:\d+|[il|])\s*x\s*(?:$|[@\d]|(?:SR|ZRL?)\b)/i.test(b.text)))
         return ordinary(sorted);
     const first = anchors[0], last = anchors[anchors.length-1];
+    // Never merge an interleaved discount label into a wrapped dish name.
+    if (sorted.some(b=>b.y>first.y && b.y<=last.y+last.h*1.55 && readDiscount(b.text,null,false)))
+        return ordinary(sorted);
     const footer = sorted.find(b=>b.y>last.y && (subtotalLabel.test(b.text) || totalLabel.test(b.text)));
     const start = first.y - first.h*1.65;
     const end = footer ? footer.y - footer.h*0.55 : last.y + last.h*1.55;
@@ -140,6 +143,8 @@ function normalizePrices(source) {
             (_,whole,fraction)=>'RM'+(whole+'.'+fraction).replace(/G/gi,'6').replace(/O/gi,'0').replace(/[Il]/gi,'1'))
         .replace(/(\d)[ \t]*([.,])[ \t]*(\d{2})\b/g,'$1$2$3')
         .replace(/^subtota[ \t]+[il1]\b/gim,'Subtotal')
+        .replace(/^order[ \t]+total\b/gim,'Total')
+        .replace(/^((?:优惠|優惠|折扣)?(?:voucher|coupon|discount|diskaun|券))[ \t]*\n[ \t]*(\d+(?:[.,]\d+)?[ \t]*%)/gim,'$1 $2')
         .replace(/^((?:sub[ -]?)?total\b[^\n]*\d[.,]\d)[ \t]*\n[ \t]*(\d)$/gim,'$1$2');
 }
 
@@ -309,7 +314,7 @@ function parseReceipt(source, model) {
         const label = row.replace(/^\d+(?:[.,]\d+)?\s*%\s*/, '').replace(/^(?:gov(?:t|ernment)?\.?)\s+/i,'');
         if (/^(?:(?:sst|gst|vat|tax)\s*(?:id|reg|no|number)|bill\s*no|pax|lot\s*no)\b/i.test(label)) continue;
         const taxRow = taxLabel.test(label) || /^(?:(?:city|county|municipal|federal|provincial)\s+tax\b|total includes\b.*(?:gst|sst|tax)|cukai\b|pajak\b|pb-?1\b|p\.rest\b)/i.test(label);
-        const serviceRow = !taxRow && serviceLabel.test(label);
+        const serviceRow = !taxRow && (serviceLabel.test(label) || /^delivery\s+(?:fee|charge)\b/i.test(label));
         const subtotal = subtotalLabel.test(label);
         const total = totalLabel.test(label) && (items.length>0 || /\d[.,]\d{2}/.test(label));
         if (subtotal || total || paymentLabel.test(label) || taxRow || serviceRow) {
@@ -321,6 +326,8 @@ function parseReceipt(source, model) {
             }
         }
         const rated = row.includes('%');
+        // Delivery receipts list every tax band, including unused ones.
+        if (taxRow && rated && /%[^0-9]*0[.,]00$/.test(row)) continue;
         if (taxRow && (/^total\s+(?:tax|gst|sst)/i.test(label) || /included in total/i.test(label)) && (tax || taxRates.length)) continue;
         if (taxRow || serviceRow) {
             row = row.replace(/(\d+(?:[.,]\d+)?)\s*%/g, (_,value) => {
@@ -409,11 +416,18 @@ function parseReceipt(source, model) {
             applyDiscount(item,d,item.amount);
         } else billDeals.push(d);
     }
-    const itemOff = items.reduce((s,i)=>s+(i.discount || 0),0);
+    let itemOff = items.reduce((s,i)=>s+(i.discount || 0),0);
+    const fullPrice = sum(items);
+    if (itemOff && printedBase===fullPrice &&
+        printed===fullPrice+service+(isIncluded ? 0 : tax)+rounding) {
+        // The line prices already include these savings.
+        for (const item of items) { delete item.discount; delete item.discountRate; }
+        itemOff = 0;
+    }
     const billDeal = {};
     for (const d of billDeals) {
         if (d.summaryTotal && d.amount===itemOff+(billDeal.discount || 0)) continue;
-        applyDiscount(billDeal,d,sum(items)-itemOff);
+        applyDiscount(billDeal,d,fullPrice-itemOff);
     }
     discount = billDeal.discount || 0;
     const matches = (list,t,s,d,p) => p != null && [0,t].includes(p-sum(list)-s+d-rounding);
