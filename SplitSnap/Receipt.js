@@ -36,9 +36,9 @@ function cents(text) {
     return Number.isSafeInteger(value) && value <= 999999999 ? value : null;
 }
 
-const subtotalLabel = /^(?:sub[\s.-]*t[o0]ta[l1i]|小计|小計|合計前|商品合计|sous-total|중간합계)/i;
-const totalLabel = /^(?:(?:grand|net|amount|balance|bill|final)\s*)?(?:total\b(?!\s+tax)|due\b|合计|合計|应付|應付|实付|實付|总计|總計|总额|總額|gesamt|합계|총액)/i;
-const paymentLabel = /^(?:qr\b|duitnow\b|rounding\b|change\b|thank\s*you\b|paid\b|payment\b|tender\b|找零|支付|收款|お釣り)/i;
+const subtotalLabel = /^(?:sub[\s._-]*t[o0]ta[l1i]|subttl\b|sttl\b|net sales|jumlah kecil|小计|小計|合計前|商品合计|sous-total|중간합계)/i;
+const totalLabel = /^(?:(?:grand|nett?|amount|balance|bill|final|rounded|eat[ -]?in|dine[ -]?in|take[ -]?out|take[ -]?away|other)\s*)?(?:total\b(?!\s+(?:tax|gst|sst|vat|disc|paid|qty|quantity|item|saving|change|kembali|includes))|ttl\b|due\b|jumlah\b(?!\s+item)|合计|合計|应付|應付|实付|實付|总计|總計|总额|總額|gesamt|합계|총액)/i;
+const paymentLabel = /^(?:qr\b|duitnow\b|round(?:ing)?\b|pembundaran|change\b|thank\s*you\b|paid\b|payment\b|tender\b|tunai\b|baki\b|kembali|terima kasih|找零|支付|收款|お釣り)/i;
 const quantityMark = /^(\d{1,3}|[il|])\s*[x×*](?=\s|[^\d]|$)/i;
 
 // Vision boxes use top-down coordinates here. A curved receipt can put the
@@ -55,7 +55,7 @@ function receiptLines(boxes) {
         return rows.map(row=>row.sort((a,b)=>a.x-b.x).map(b=>b.text).join(' '));
     }
     const anchors = sorted.filter(b=>quantityMark.test(b.text) || /^\d{1,3}k\b/i.test(b.text));
-    if (anchors.length < 2) return ordinary(sorted);
+    if (anchors.length < 2 || anchors.every(b=>/^\d+\s*x\s*[@\d]/i.test(b.text))) return ordinary(sorted);
     const first = anchors[0], last = anchors[anchors.length-1];
     const footer = sorted.find(b=>b.y>last.y && (subtotalLabel.test(b.text) || totalLabel.test(b.text)));
     const start = first.y - first.h*1.65;
@@ -119,38 +119,113 @@ function normalizePrices(source) {
         .replace(/(\d)[ \t]*([.,])[ \t]*(\d{2})\b/g,'$1$2$3');
 }
 
+// POS printers may put the name above a separate quantity / unit / amount row.
+function tableRows(text, money) {
+    const rows = text.split('\n').map(line=>line.trim());
+    const header = rows.findIndex(s=>!/\d/.test(s) &&
+        /\b(?:qty|quantity|item|descriptions?|desc|keterangan|kuantiti)\b/i.test(s) &&
+        /\b(?:price|total|amount|amt|harga|jumlah|u[./]p)\b/i.test(s) && !/^(?:sub|total|gst|sst|tax)/i.test(s));
+    const numbered = header>=0 && /^bil\b/i.test(rows[header]);
+    const netSales = header>=0 && /\bISS\s+EXC\s+D\s+SALE\b/i.test(rows[header]);
+    const result = [];
+    for (let i=header+1; i<rows.length; i++) {
+        let line = rows[i].replace(/(\b(?:RM|MYR|USD|SGD)|[$€£¥₩])\s*(\d+)$/i,'$1$2.00')
+            .replace(money,'').trim().replace(/(\d)\s*(?:SR(?:-0)?|ZRL?|ST|NS|SF|[STZ])\*?$/i,'$1')
+            .replace(/^\d+\s+(?=(?:sub[ -]?)?total\b)/i,'').replace(/^\*+\s*(?=total)/i,'')
+            .replace(/^nett?\s+amt\b/i,'Net Total').replace(/^(\d+)\s+(?:pcs?|glass|btl)\s+@/i,'$1 x ')
+            .replace(/^\d{5,}\s+(?=\p{L})/u,'').replace(/^(?:item|qty):?\s*\d+\s+(?=total|round)/i,'');
+        if (numbered) line = line.replace(/^\d+\.?\s+/,'');
+        if (netSales) {
+            if (/^total\s+\d+%\s+supplies/i.test(line)) continue;
+            line = line.replace(/^(.+?)\s+\d+[.,]\d+\s+\d+\s+\d+\s+\d+\s+(\d+)\s+(\d+[.,]\d+)$/,'$2x $1 $3');
+        }
+        const prev = result[result.length-1];
+        const barcode = line.match(/^[A-Z]*\d{5,}\s+(?:\d+[.,]\d+)?\s*[*×x](\d{1,3})\s+(\d+[.,]\d{2})$/i);
+        if (barcode && prev && /\p{L}/u.test(prev)) {
+            result.pop();
+            line = barcode[1]+'x '+prev.replace(/\s+@\s*\d+[.,]\d+$/,'')+' '+barcode[2];
+        }
+        // Some tills print SKU, quantity, pre/post-tax unit prices and extended price
+        // together. The product name is on its own line.
+        const sku = line.match(/^(?:\d{3,}|[A-Z]+\d+)\s+(\d{1,3})\s+(?:\d+[.,]\d{2}\s+){1,2}(\d+[.,]\d{2})$/i);
+        if (sku) {
+            const above = prev?.match(/^(.+?)\s+@\s*\d+[.,]\d+$/);
+            const next = rows[i+1] || '';
+            if (above) {
+                result.pop();
+                line = sku[1]+'x '+above[1]+' '+sku[2];
+            } else if (/\p{L}/u.test(next) && !/^(?:total|sub|gst|tax|cash|round|disc|payment)/i.test(next)
+                       && !/\d+[.,]\d{2}\s*(?:SR)?$/i.test(next)) {
+                line = sku[1]+'x '+rows[++i].replace(/^SR:\s*/i,'')+' '+sku[2];
+            }
+        }
+        const below = line.match(/^(\d{1,3})\s+(?:\*?\d{3,}[A-Z]?\s+)?(\d+[.,]\d{2})$/i);
+        if (below && /^qty\b/i.test(rows[header]) && /^\p{L}/u.test(rows[i+1] || '') &&
+            !/^(?:sub|total|tax|gst|cash|disc|service|round)/i.test(rows[i+1]) && !/\d/.test(rows[i+1])) {
+            line = below[1]+'x '+rows[++i]+' '+below[2];
+        }
+        if (prev && /\p{L}/u.test(prev) && !/\d[.,]\d{2,}$/.test(prev) &&
+            !/^(?:total|sub|gst|tax|sst|service|discount|cash|round|change|invoice|date|tel|table)\b/i.test(prev)) {
+            const cols = line.match(/^(\d{1,3})(?:\s*[x×]\s*|\s+)@?\s*([\d.,]+)(?:\s+[\d.,]+)?\s+([\d.,]+)$/i);
+            const reversed = line.match(/^([\d.,]+)\s+[x×]?(\d{1,3})\s+([\d.,]+)$/i);
+            const qty = cols?.[1] || reversed?.[2];
+            const price = cols?.[3] || reversed?.[3];
+            if (qty && /[.,]\d{2,3}$/.test(price)) {
+                const name = prev.replace(/^(?:SR\s+)?I?\d{3,}[a-z]?[\s-]+/i,'').replace(/\s+SR$/i,'');
+                result.pop();
+                line = qty+'x '+name+' '+price;
+            }
+        }
+        result.push(line);
+    }
+    return result;
+}
+
 function parseReceipt(source, model) {
     const text = normalizePrices(source);
     const symbol = (text.match(/(?:US\$|HK\$|S\$|NT\$|[$€£¥₩₹฿]|\b(?:RM|MYR|USD|CNY|JPY|SGD|EUR|HKD|KRW|AUD|GBP)(?=\b|\d))/i)||[''])[0].toUpperCase();
-    const money = /(?:US\$|HK\$|S\$|NT\$|\b(?:RM|MYR|USD|CNY|JPY|SGD|EUR|HKD|KRW|AUD|GBP)(?=\b|\d)|[$€£¥₩₹฿])\s*|[元円원]\s*$/gi;
+    const money = /(?:US\$|HK\$|S\$|NT\$|\bRp\.?(?=\s*\d)|\b(?:RM|MYR|USD|CNY|JPY|SGD|EUR|HKD|KRW|AUD|GBP)(?=\b|\d)|[$€£¥₩₹฿])\s*|[元円원]\s*$/gi;
     const taxLabel = /^(?:(?:incl(?:uded)?\.?|excl\.?|sales|service|state|local|total)\s*)?(?:tax(?:es)?|sst|gst|vat|iva|tva|mwst|hst|pst|qst)(?=\b|\d)|^(?:含税|含稅|税|稅|消费税|消費税|内税|부가세)/i;
-    const isIncluded = /(?:incl(?:uded)?\.?\s*(?:tax|gst|vat|sst)|(?:tax|gst|vat|sst)\s*incl|含税|含稅|税込|内税|TTC\b)/i.test(text);
+    const isIncluded = /(?:incl(?:uded|usive)?\.?\s*(?:of\s+)?@?\s*(?:tax|gst|vat|sst)|(?:tax|gst|vat|sst)(?:\s*@?\d+(?:[.,]\d+)?%)?\s*incl|含税|含稅|税込|内税|TTC\b)/i.test(text);
     const values = new Set(), dishValues = new Set();
     let inSummary = false;
     const taxRates = [], serviceRates = [];
     let printedBase = 0, unratedTax = 0, unratedService = 0, rounding = 0;
     let items = [], tax = 0, service = 0, discount = 0, printed = null, usedAI = false;
-    const rows = text.split(/\n/);
+    const rows = tableRows(text,money);
+    const integerPrices = rows.some(line=>(totalLabel.test(line) || subtotalLabel.test(line)) && /\s\d+$/.test(line));
+    const cashSettlement = rows.some(line=>/^(?:cash|tunai)\b/i.test(line)) && rows.some(line=>/^(?:your )?(?:change|baki)\b/i.test(line));
     for (let index=0; index<rows.length; index++) {
         const raw = rows[index];
-        let row = raw.replace(money,'').trim();
-        const serviceLabel = /^(?:service|svc|s\/c|tip\b|gratuity|服务费|服務費|小费|小費|サービス料|봉사료|propina)/i;
+        let row = raw;
+        if (/^(?:gst|sst|tax)\s*(?:summary|analysis)/i.test(row)) {
+            // A single inclusive tax breakdown may be the only place showing the rate.
+            const detail = rows[index+1]?.match(/^SR\s*[@=]?\s*(\d+(?:[.,]\d+)?)\s*%\s+([\d.,]+)\s+([\d.,]+)$/i);
+            if (detail && !tax && !taxRates.length && printed && cents(detail[2])+cents(detail[3])+rounding === printed) {
+                const rate = Math.round(Number(detail[1].replace(',','.'))*10000);
+                if (rate<=1000000) { taxRates.push(rate); tax = cents(detail[3]); }
+            }
+            break;
+        }
+        if (/^(?:discount summary|gst taxable amt|tax code\b|summary\b|thank\s*you|terima kasih)/i.test(row)) break;
+        if (/^(?:total\s+(?:paid|qty|quantity|item|saving|change|kembali)|items?\b|jumlah item|gst tax amt|taxable amount|gst reg|gst no|gst id|tax invoice|payment type|inv\b|ord\b|no\b|chk\b|tbl\d|printed\b|dine in\b(?!\s+total)|lot\b|fax|mobile|terminal|cashier)/i.test(row)) continue;
+        const serviceLabel = /^(?:service|svc|srv|sv\s+charge|serv\.|caj perkhidmatan|s\/c|tip\b|gratuity|服务费|服務費|小费|小費|サービス料|봉사료|propina)/i;
         const label = row.replace(/^\d+(?:[.,]\d+)?\s*%\s*/, '').replace(/^(?:gov(?:t|ernment)?\.?)\s+/i,'');
         if (/^(?:(?:sst|gst|vat|tax)\s*(?:id|reg|no|number)|bill\s*no|pax|lot\s*no)\b/i.test(label)) continue;
-        const taxRow = taxLabel.test(label) || /^(?:city|county|municipal|federal|provincial)\s+tax\b/i.test(label);
+        const taxRow = taxLabel.test(label) || /^(?:(?:city|county|municipal|federal|provincial)\s+tax\b|total includes\b.*(?:gst|sst|tax)|cukai\b|pajak\b|pb-?1\b|p\.rest\b)/i.test(label);
         const serviceRow = !taxRow && serviceLabel.test(label);
         const subtotal = subtotalLabel.test(label);
         const total = totalLabel.test(label) && (items.length>0 || /\d[.,]\d{2}/.test(label));
         if (subtotal || total || paymentLabel.test(label) || taxRow || serviceRow) {
             if (subtotal || total || paymentLabel.test(label)) inSummary = true;
-            const next = (rows[index+1] || '').replace(money,'').trim();
+            const next = rows[index+1] || '';
             if (!/\d[.,]\d{2}/.test(row) && /^\d+[.,]\d{2}$/.test(next)) {
                 row += ' '+next;
                 index++;
             }
         }
         const rated = row.includes('%');
-        if (taxRow && /^total\s+tax/i.test(label) && (tax || taxRates.length)) continue;
+        if (taxRow && (/^total\s+(?:tax|gst|sst)/i.test(label) || /included in total/i.test(label)) && (tax || taxRates.length)) continue;
         if (taxRow || serviceRow) {
             row = row.replace(/(\d+(?:[.,]\d+)?)\s*%/g, (_,value) => {
                 const rate = Math.round(Number(value.replace(',','.')) * 10000);
@@ -165,8 +240,8 @@ function parseReceipt(source, model) {
         if (amount == null) continue;
         values.add(amount);
         let name = row.slice(0,last.index).trim();
-        if (/^rounding\b/i.test(name)) {
-            if (amount < 100) rounding = /[-−–]/.test(name) ? -amount : amount;
+        if (/^(?:round(?:ing)?\b|pembundaran)/i.test(name)) {
+            if (amount < 100) rounding = /[-−–]/.test(row) ? -amount : amount;
             continue;
         }
         if (subtotal) {
@@ -186,24 +261,34 @@ function parseReceipt(source, model) {
             if (!rated) unratedService += amount;
             continue;
         }
-        if (/^(?:discount|promo|coupon|优惠|折扣|折讓|折扣券|値引|rabais|remise|descuento|할인)/i.test(name)) { discount += amount; continue; }
+        if (/^(?:(?:less\s+)?disc(?:ount)?\b|diskaun|promo|coupon|优惠|折扣|折讓|折扣券|値引|rabais|remise|descuento|할인)/i.test(name)) { discount += amount; continue; }
         if (name.endsWith('-')) continue;
         if (totalLabel.test(name)) {
+            const rate = name.match(/(?:incl.*?|with\s+|@\s*)(?:GST|SST|tax)\s*@?\s*(\d+(?:[.,]\d+)?)\s*%/i);
+            if (rate && !taxRates.length && !tax && Number(rate[1].replace(',','.'))<=100)
+                taxRates.push(Math.round(Number(rate[1].replace(',','.'))*10000));
             // Vision can drop the cents from an oversized final price.
-            if (/after\s+rounding/i.test(name) && printed != null && rounding && !/[.,]/.test(last[1])
+            if (/after\s+rounding/i.test(name) && printed != null && rounding && amount%100 === 0
                 && Math.floor((printed+rounding)/100)*100 === amount) printed += rounding;
             else printed = amount;
             continue;
         }
         if (inSummary) continue;
         if (/^(?:cash|card|change|paid|visa|mastercard|payment|tender|rounding|balance|qty|现金|現金|找零|支付|收款|数量|お預り|お釣り|現金)/i.test(name)) continue;
-        if (!/[.,]\d{1,2}$/.test(last[1]) && !symbol && !/[元円원\u3400-\u9fff]/.test(raw)) continue;
-        name = name.replace(/\s+@?\s*\d+[.,]\d{1,2}\s*$/,'').trim();
+        if (!/[.,]\d{1,3}$/.test(last[1]) && !integerPrices && !/[\u3400-\u9fff]/.test(raw)
+            && !/^\d+\s*[x×](?!\d)/i.test(name) && !/^\d{1,3}\s+\p{L}.*\s\d{4,6}$/u.test(raw)) continue;
+        const previous = items[items.length-1];
+        if (previous && name.endsWith('@') && !/^\d/.test(name) && previous.amount === amount*previous.quantity) {
+            previous.name += ' '+name.slice(0,-1).trim();
+            continue;
+        }
+        name = name.replace(/\s+@?\s*\d+[.,]\d{1,4}\s*$/,'').trim()
+            .replace(/\s+(?:SR|ZRL?)\s+(\d{1,3})$/i,' $1').replace(/^(\d+\s*x\s+)(?:SR|ZRL?)\s+/i,'$1');
         const columns = name.match(/\s+(\d{1,3})(?:份|杯|个|個)?\s+(\d+)$/);
         if (columns && Number(columns[1]) * cents(columns[2]) === amount)
             name = name.slice(0,name.lastIndexOf(' ')).trim();
         name = name.replace(/^[il|]\s*[x×*]/i, '1x');
-        const prefix = name.match(/^(\d{1,3})(?:\s*[x×*]\s*|\s+)/i);
+        const prefix = name.match(/^(\d{1,3})(?:\s*[x×*](?!\d)\s*|\s+)/i);
         const suffix = name.match(/(?:\s*[x×*]\s*|\s+)(\d{1,3})\s*(?:份|杯|个|個)?$/i);
         const quantity = Number(prefix?.[1] || suffix?.[1] || 1);
         if (prefix) name = name.slice(prefix[0].length);
@@ -233,6 +318,8 @@ function parseReceipt(source, model) {
         }
     }
     const base = sum(items);
+    // A few tills print a subtotal and then only the tender and change.
+    if (printed == null && printedBase === base && cashSettlement && /gst tax amt/i.test(text)) printed = printedBase;
     // An identifier or an OCR decimal error cannot be an applicable coupon.
     if (discount > base) discount = 0;
     const withoutTax = base+(service || rateCharge(base,serviceRates))-discount+rounding;
@@ -241,6 +328,7 @@ function parseReceipt(source, model) {
     const denominator = printedBase || base;
     function infer(rates, amount) {
         if (!amount || !denominator) return false;
+        if (amount>denominator) return false;
         rates.push(Math.round(amount * 1000000 / denominator));
         return true;
     }

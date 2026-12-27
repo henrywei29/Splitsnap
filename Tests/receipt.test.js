@@ -2,6 +2,128 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {parseReceipt, split} = require('../SplitSnap/Receipt.js');
 
+// Synthetic layouts based on Malaysian SROIE receipts and HASiL's restaurant examples.
+// https://github.com/jsdnrs/ICDAR2019-SROIE
+// https://www.hasil.gov.my/wp-content/uploads/lhdn-garis-panduan-spesifik-e-invois.pdf
+const layouts = [
+    ['ID integer till with subtotal, tender and change', ['Soup 2 30000','Sub Total 30000','Tunai 40000','Kembalian 10000'],
+        [['Soup',2,3000000]],null,[],[]],
+    ['MY GST rate only in tax summary, no cash as a dish', [
+        'QTY ITEM TOTAL (RM)','1 Coffee 10.60 SR','TOTAL 10.60','CASH 20.00','CHANGE 9.40',
+        'GST SUMMARY AMOUNT TAX','SR @ 6% 10.00 0.60','TOTAL 10.00 0.60'
+    ], [['Coffee',1,1060]],1060,[60000],[],true],
+    ['MY currency before integer price and no printed total', ['Rice RM20','Tea RM5'],
+        [['Rice',1,2000],['Tea',1,500]],null,[],[]],
+    ['MY grocery barcode with unit times quantity', [
+        'Mango','11111222 2.50*3 7.50 Z','Milk','33333555 3.50*1 3.50 S',
+        'ITEM: 2 TOTAL WITH GST @ 6% 11.00','QTY: 4 ROUNDING 0.00','TOTAL SAVING: 0.00 TOTAL 11.00'
+    ], [['Mango',3,750],['Milk',1,350]],1100,[60000],[],true],
+    ['MY grocery fruit unit price and barcode quantity split', [
+        'Fruit @2.50','12345678 *2 5.00 ZR','Water @1.00','FM78912 *1 1.00 SR',
+        'QUANTITY : 3 UNITS','TOTAL SALES (INCL. GST @6%) RM6.00','NET TOTAL RM6.00'
+    ], [['Fruit',2,500],['Water',1,100]],600,[60000],[],true],
+    ['MY pack sizes are not ordered quantities', ['ITEM/DESC. QTY PRICE AMT.','5X8 500G (1X60)','5X8 500G 1 4.20 4.20',
+        'TOTAL AMOUNT 4.20','CASH 5.00','GST @6% INCLUDED IN TOTAL 0.24'],[['5X8 500G',1,420]],420,[60000],[],true],
+    ['MY mixed supplies continue past category totals', [
+        'DESCRIPTION U.P ISS EXC D SALE AMT(RM)','Bun 2.50 5 3 0 2 5.00','TOTAL 0% SUPPLIES: 5.00',
+        'Cake 3.00 1 0 0 1 3.00','TOTAL 6% SUPPLIES (EXCL. GST): 3.00','GST: 0.18',
+        'TOTAL 6% SUPPLIES (INC. GST): 3.18','TOTAL PAYABLE: 8.18'
+    ], [['Bun',2,500],['Cake',1,300]],818,[22500],[]],
+    ['MY barcode, qty, before and after GST unit prices above item', [
+        'ITEM QTY S/PRICE S/PRICE AMOUNT TAX','98765 2 5.00 5.30 10.60 SR','Chicken Pie',
+        'TOTAL QTY: 2','TOTAL SALES (EXCLUDING GST) 10.00','TOTAL GST 0.60','TOTAL SALES (INCLUSIVE OF GST) 10.60'
+    ], [['Chicken Pie',2,1060]],1060,[56604],[],true],
+    ['MY glasses, pieces and SR-0', ['DESCRIPTION AMOUNT TX','001231 Orange juice','2 GLASS @ 4.00 8.00 SR-0',
+        '001232 Garlic bread 2.50 SR-0','TOTAL RM INCLUDING GST 0% 10.50','CASH 20.00'
+    ], [['Orange juice',2,800],['Garlic bread',1,250]],1050,[0],[],true],
+    ['MY restaurant repeated tax analysis and unpaid modifiers', [
+        'Chicken 1 RM18.00 S','Hot tea 1','Ice 1','SUB TOTAL RM18.00','GST 6% RM1.08',
+        'TOTAL RM19.08','GST TAXABLE AMT 18.00','GST 6% 1.08','ZERO TAXABLE AMT 0.00'
+    ], [['Chicken',1,1800]],1908,[60000],[]],
+    ['MY tax after cash, subtotal is tax inclusive', [
+        'Tea RM5.30 S','SUBTOTAL RM5.30','CASH RM10.00','YOUR CHANGE RM4.70','GST TAX AMT RM5.00','GST 6% RM0.30'
+    ], [['Tea',1,530]],530,[60000],[],true],
+    ['MY split price and unit price on the previous row', ['ITEM QTY PRICE AMOUNT','Orange @2.00','G5 2 2.12 4.24 SR',
+        'NET AMT @ GST6% : 4.24','CASH PAID : 4.24'],[['Orange',2,424]],424,[60000],[],true],
+    ['MY receipt and payment identifiers above items', [
+        'NO 22','TAX INVOICE #A527001','PAYMENT TYPE: CASH','Toast 1 RM4.50 ST','Tea 1 RM3.00 ST',
+        'GST 6% 0.45','GRAND TOTAL RM7.95','GST @6% INCLUDED IN TOTAL'
+    ], [['Toast',1,450],['Tea',1,300]],795,[60000],[]],
+    ['MY unit price repeated on a wrapped continuation', [
+        'QTY DESCRIPTION AMOUNT','1 Curry 10.00 SR','Noodles @ 10.00','1 Lime 5.00SR','TOTAL 15.00'
+    ], [['Curry Noodles',1,1000],['Lime',1,500]],1500,[],[]],
+    ['MY item number and title below amount', [
+        'QTY ITEM AMOUNT','1 *021 9.00 SR','Soup','2 601C 6.00 SR','Iced tea','3 SUB TOTAL 15.00',
+        'SV CHARGE 10% 1.50','NET TOTAL 16.50'
+    ], [['Soup',1,900],['Iced tea',2,600]],1650,[],[100000]],
+    ['MY billed price with tax summary', [
+        'QTY ITEM AMOUNT','1 Coffee 10.60 SR','TOTAL AMT INCL. @ GST 6% : 10.60','CASH 20.00',
+        'GST SUMMARY AMOUNT TAX','SR 6% 10.00 0.60'
+    ], [['Coffee',1,1060]],1060,[60000],[],true],
+    ['MY unit price retained with integer currency', ['Rice RM20','Total RM20'],[['Rice',1,2000]],2000,[],[]],
+    ['JP whole currency units', ['お茶 2杯 300 600円','合計 600円'],[['お茶',2,60000]],60000,[],[]],
+    ['FR decimal comma, tax already included', ['2 Soupe 4,50 9,00 €','TVA 0,82 €','Total TTC 9,00 €'],
+        [['Soupe',2,900]],900,[91111],[],true],
+    ['MY dine-in tax included', [
+        'Outlet 4823','GST REGN NO: AB-2222','QTY ITEM TOTAL','2 Ice tea 6.00','1 Sandwich 9.90',
+        'EAT-IN TOTAL (INCL GST) 15.90','CASH TENDERED 20.00','CHANGE 4.10','TOTAL INCLUDES 6% GST 0.90'
+    ], [['Ice tea',2,600],['Sandwich',1,990]],1590,[60000],[],true],
+    ['MY quantity before title and trailing tax code', [
+        'QTY DESCRIPTION PRICE AMOUNT','2 Teh tarik 2.50 5.00 S','1 Toast 4.50 4.50 SR',
+        '2 SUB TOTAL RM9.50','SERVICE CHARGES 10% 0.95','6% SST 0.57','ROUND ADJ -0.02',
+        'NETT TOTAL 11.00','PAID BY CASH 20.00','TOTAL QTY: 3','TAX SUMMARY','TOTAL: 9.50 0.57'
+    ], [['Teh tarik',2,500],['Toast',1,450]],1100,[60000],[100000]],
+    ['MY names above quantity, price and tax flags', [
+        'DESCRIPTION QTY U.PRICE TOTAL TAX','Iced coffee','2 X 3.5000 7.00 SR','Kaya toast','1 X 3.00 3.00 ZRL',
+        'TOTAL QTY: 3','TOTAL (EXCLUDING GST) 10.00','GST PAYABLE: 0.42','TOTAL (INCLUSIVE OF GST) 10.42',
+        'ROUNDING ADJ: -0.02','TOTAL: 10.40','GST SUMMARY AMOUNT(RM) TAX(RM)','SR 6% 7.00 0.42','TOTAL 7.00 0.42'
+    ], [['Iced coffee',2,700],['Kaya toast',1,300]],1040,[42000],[]],
+    ['MY code, quantity, price, discount and extended amount', [
+        'ITEM QTY U.PRICE DISC AMOUNT','201 Fried mee','2 8.00 1.00 15.00 S','319 Soup','1 6.00 0.00 6.00 S',
+        'SUB TOTAL: 21.00','GST TAX AMT : RM 21.00','GST (6.0%) AMOUNT : RM 1.26','ROUND- 0.01-','TOTAL RM 22.25'
+    ], [['Fried mee',2,1500],['Soup',1,600]],2225,[60000],[]],
+    ['MY tax code before quantity, adjacent rows and amount-only service', [
+        'ITEM QTY PRICE AMOUNT','Rice SR','2 1.50 RM 3.00','Noodles SR 1 7.00 RM 7.00','SUBTOTAL RM10.00',
+        'SVC CHG RM1.00','TOTAL RM11.00','PAYMENT MODE AMOUNT','CARD RM11.00','TOTAL QTY 3'
+    ], [['Rice',2,300],['Noodles',1,700]],1100,[],[100000]],
+    ['MY food court unit quantity total on separate line', [
+        'ITEM QTY TOTAL','SR I01234-Fish','RM5.30 2 RM10.60','TOTAL AMOUNT 10.60','GST @6%: 0.60',
+        'NETT TOTAL: 10.60','CASH 20.00','GST SUMMARY AMOUNT TAX','TOTAL 10.00 0.60'
+    ], [['Fish',2,1060]],1060,[60000],[],true],
+    ['MY Malay columns, tax and service', [
+        'Bil. Keterangan Harga Unit Jumlah CJP','1. Nasi ayam RM12.00 RM12.00','2. Air RM3.00 RM3.00',
+        'Jumlah Kecil RM15.00','Caj Perkhidmatan 10% RM1.50','Cukai Perkhidmatan (6%) RM0.90',
+        'Jumlah Keseluruhan RM17.40','Tunai RM20.00','Baki RM2.60'
+    ], [['Nasi ayam',1,1200],['Air',1,300]],1740,[60000],[100000]],
+    ['MY per-row discounts, summary and payment duplicates', [
+        'Tea 2 RM5.50 ST','DISCOUNT RM-0.50','Rice 1 RM3.00 ST','DISCOUNT RM-0.30',
+        'TOTAL (INCL GST) RM7.70','TOTAL PAID RM10.00','CHANGE RM2.30','DISCOUNT SUMMARY','DISCOUNT RM0.80'
+    ], [['Tea',2,550],['Rice',1,300]],770,[],[]],
+    ['MY tax included before rounding', [
+        '2 x Coffee RM 10.02','STTL 10.02','GST @ 6% RM 0.57','TTL RM10.02','ROUNDING ADJ. 0.02-',
+        '2 TOTAL RM10.00','GST SUMMARY','SR @ 6% 9.45 0.57'
+    ], [['Coffee',2,1002]],1000,[60000],[],true],
+    ['SG takeaway GST', ['QTY ITEM TOTAL','1 Ice cream 3.00','TAKEOUT TOTAL (incl GST) 3.00','TOTAL INCLUDES GST OF 0.25'],
+        [['Ice cream',1,300]],300,[83333],[],true],
+    ['ID grouped prices, local tax and cash', ['Rice 2 30.000','Tea 1 5.000','Sub Total Rp 35.000','Pajak (10%) 3.500',
+        'Total Rp 38.500','Tunai 40.000','Kembali 1.500'], [['Rice',2,3000000],['Tea',1,500000]],3850000,[100000],[]],
+    ['ID quantity between prices on next line', ['Bun','14,000 x2 28,000','SUBTTL 28,000','PB1 10% 2,800',
+        'Dine In Total 30,800','Total Qty 2'], [['Bun',2,2800000]],3080000,[100000],[]],
+    ['ID integer prices with no currency', ['1 Tea 5000','2 Rice 16000','TOTAL 21000','CASH 25000','CHANGE 4000'],
+        [['Tea',1,500000],['Rice',2,1600000]],2100000,[],[]]
+];
+for (const [title,rows,items,total,tax,service,included=false] of layouts) {
+    test(title,()=>{
+        const r=parseReceipt(rows.join('\n'));
+        assert.deepEqual(r.items.map(i=>[i.name,i.quantity,i.amount]),items);
+        assert.equal(r.printed,total);
+        assert.deepEqual(r.taxRates,tax);
+        assert.deepEqual(r.serviceRates,service);
+        assert.equal(r.included,included);
+        assert.equal(split(r,r.items.map(i=>i.quantity)).total,total??items.reduce((sum,item)=>sum+item[2],0));
+    });
+}
+
 const sushi = [
     'SST ID : A00-0000-123456', 'Table: A1 PAX: 2', 'Bill No.: 001-1234',
     'Chawanmushi 1 RMG. 42','Tempura (S) 1 RM15.85','Yakiniku Don 1 RM15.85',
