@@ -60,6 +60,7 @@ jobs:
           sed -i '' 's/WindowGroup { Scanner()/WindowGroup { SimulatorCheck()/' SplitSnap/App.swift
           printf '\n' >> SplitSnap/App.swift
           cat Tests/Simulator.swift >> SplitSnap/App.swift
+          sed -i '' 's/@State private var people = 1$/@State private var people = ProcessInfo.processInfo.arguments.contains("-discount") ? 3 : 1/' SplitSnap/SplitView.swift
           sed -i '' 's/State(initialValue: receipt.emptySelection)/State(initialValue: receipt.items.count == 4 ? [0, 1, 1, 0] : receipt.items.map { $0.quantity })/' SplitSnap/SplitView.swift
           sed -i '' 's/\.onChange(of: chosen)/.task { if ProcessInfo.processInfo.arguments.contains("-closing") { try? await Task.sleep(for: .milliseconds(600)); closing = true } }.onChange(of: chosen)/' SplitSnap/SplitView.swift
           sed -i '' 's/\.scrollDismissesKeyboard/.defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-rates") ? .bottom : .top).scrollDismissesKeyboard/' SplitSnap/BillEditor.swift
@@ -73,7 +74,7 @@ jobs:
           mkdir -p "$DOCS" previews
           cp Tests/SampleReceipt.png "$DOCS/"
           xcrun simctl ui "$UDID" appearance dark
-          for mode in system selection history closing settings review rates; do
+          for mode in system selection history closing settings review discount rates; do
             if [ "$mode" = selection ] || [ "$mode" = rates ]; then xcrun simctl ui "$UDID" appearance light; fi
             xcrun simctl launch --terminate-running-process "$UDID" "$ID" "-$mode"
             for i in {1..240}; do
@@ -98,7 +99,7 @@ jobs:
             fi
             grep -q '^PASS' "$DOCS/$mode.txt"
           done
-          cp "$DOCS"/{chosen,one-rice,entire}.png previews/
+          cp "$DOCS"/{chosen,one-rice,entire,split-two}.png previews/
 
       - uses: actions/upload-artifact@v4
         if: always()

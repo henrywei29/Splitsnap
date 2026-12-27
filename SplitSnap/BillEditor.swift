@@ -14,8 +14,10 @@ struct BillEditor: View {
     }
 
     private var valid: Bool {
-        invalid.isEmpty && !draft.items.isEmpty && draft.subtotal > 0 && draft.discount <= draft.subtotal
-            && !draft.items.contains { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        invalid.isEmpty && draft.subtotal > 0
+            && (draft.discountRate.map { $0 <= 1_000_000 } ?? (draft.discount <= draft.netSubtotal))
+            && !draft.items.contains { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || $0.saving > $0.amount || ($0.discountRate ?? 0) > 1_000_000 }
     }
 
     var body: some View {
@@ -29,17 +31,32 @@ struct BillEditor: View {
                 Section(L("items")) {
                     ForEach($draft.items) { $item in
                         VStack(spacing: 10) {
-                            TextField(L("name"), text: $item.name)
+                            HStack {
+                                TextField(L("name"), text: $item.name)
+                                if item.discount == nil && item.discountRate == nil {
+                                    Button { item.discount = 0 } label: { Image(systemName: "tag") }
+                                        .accessibilityLabel(L("itemDiscount")).buttonStyle(.borderless)
+                                }
+                            }
                             HStack {
                                 Stepper("×\(item.quantity)", value: $item.quantity, in: 1...999)
                                     .fixedSize()
                                 Spacer()
                                 field(item.id.uuidString, value: $item.amount)
                             }
+                            if item.discount != nil || item.discountRate != nil {
+                                discountField("itemDiscount", key: item.id.uuidString + "-discount",
+                                              amount: Binding(get: { item.discount ?? 0 }, set: { item.discount = $0 }),
+                                              rate: $item.discountRate, base: item.amount)
+                            }
                         }.padding(.vertical, 4)
                     }
                     .onDelete { offsets in
-                        for index in offsets { invalid.remove(draft.items[index].id.uuidString) }
+                        for index in offsets {
+                            let key = draft.items[index].id.uuidString
+                            invalid.remove(key)
+                            invalid.remove(key + "-discount")
+                        }
                         draft.items.remove(atOffsets: offsets)
                     }
                     Button { draft.items.append(Dish(name: "", quantity: 1, amount: 0)) } label: {
@@ -51,9 +68,10 @@ struct BillEditor: View {
                         TextField("¥ / RM / $", text: $draft.symbol).multilineTextAlignment(.trailing)
                     }
                     rateField("tax", rates: $draft.taxRates, printed: draft.tax)
+                    discountField("discount", key: "discount", amount: $draft.discount,
+                                  rate: $draft.discountRate, base: draft.netSubtotal)
                     Toggle(L("includedTax"), isOn: $draft.included)
                     rateField("service", rates: $draft.serviceRates, printed: draft.service)
-                    LabeledContent(L("discount")) { field("discount", value: $draft.discount) }
                     if let rounding = draft.rounding, rounding != 0 {
                         LabeledContent(L("rounding"), value: draft.money(rounding))
                     }
@@ -76,6 +94,32 @@ struct BillEditor: View {
                     Button(L("done")) { apply(draft); dismiss() }.disabled(!valid)
                 }
             }
+        }
+    }
+
+    private func discountField(_ title: String, key: String, amount: Binding<Int>, rate: Binding<Int?>, base: Int) -> some View {
+        let percent = rate.wrappedValue != nil
+        let mode = Binding(get: { rate.wrappedValue != nil }, set: { useRate in
+            invalid.remove(key)
+            if useRate {
+                rate.wrappedValue = base > 0 && amount.wrappedValue <= base
+                    ? (amount.wrappedValue * 1_000_000 + base / 2) / base : 0
+            } else {
+                amount.wrappedValue = (max(0, base) * (rate.wrappedValue ?? 0) + 500_000) / 1_000_000
+                rate.wrappedValue = nil
+            }
+        })
+        let value = percent ? Binding(get: { rate.wrappedValue ?? 0 }, set: { rate.wrappedValue = $0 }) : amount
+        return HStack {
+            Text(L(title))
+            Spacer(minLength: 4)
+            Picker(L(title), selection: mode) {
+                Text(draft.symbol.isEmpty ? "0.00" : draft.symbol).tag(false)
+                Text("%").tag(true)
+            }.labelsHidden().pickerStyle(.segmented).frame(width: 104)
+            PriceField(amount: value, percent: percent) { ok in
+                if ok { invalid.remove(key) } else { invalid.insert(key) }
+            }.id(percent).frame(minWidth: 64, maxWidth: 100)
         }
     }
 

@@ -3,10 +3,16 @@ import JavaScriptCore
 
 struct Dish: Codable, Identifiable {
     let id = UUID()
-    private enum CodingKeys: String, CodingKey { case name, quantity, amount }
+    private enum CodingKeys: String, CodingKey { case name, quantity, amount, discount, discountRate }
     var name: String
     var quantity: Int
     var amount: Int
+    var discount: Int?
+    var discountRate: Int?
+
+    var saving: Int {
+        discountRate.map { (amount * $0 + 500_000) / 1_000_000 } ?? discount ?? 0
+    }
 }
 
 struct Receipt: Codable {
@@ -19,16 +25,16 @@ struct Receipt: Codable {
     var taxInferred: Bool
     var serviceInferred: Bool
     var discount: Int
+    var discountRate: Int?
+    var taxOnNet: Bool?
     var rounding: Int?
     var printed: Int?
     var included: Bool
     var usedAI: Bool
 
     var subtotal: Int { items.reduce(0) { $0 + $1.amount } }
-    var total: Int {
-        let rate = serviceRates.reduce(0,+) + (included ? 0 : taxRates.reduce(0,+))
-        return subtotal + (subtotal * rate + 500_000) / 1_000_000 - discount + (rounding ?? 0)
-    }
+    var netSubtotal: Int { items.reduce(0) { $0 + $1.amount - $1.saving } }
+    var total: Int { share(selecting: items.map(\.quantity))?.total ?? 0 }
     var emptySelection: [Int] { Array(repeating: 0, count: items.count) }
     var mismatch: Bool { printed.map { $0 != total } ?? false }
 
@@ -37,6 +43,12 @@ struct Receipt: Codable {
     }
 
     var taxLabel: String { label(included ? "includedTax" : "tax", taxRates, taxInferred) }
+    var discountLabel: String {
+        if let rate = discountRate, rate > 0, netSubtotal == subtotal {
+            return label("discount", [rate], false)
+        }
+        return L("discount")
+    }
     var serviceLabel: String { label("service", serviceRates, serviceInferred) }
 
     private func label(_ key: String, _ rates: [Int], _ inferred: Bool) -> String {
@@ -54,8 +66,8 @@ struct Receipt: Codable {
         String(format: "%.2f", Double(amount) / 100)
     }
 
-    func share(selecting counts: [Int]) -> Amounts? {
-        try? Calculator.call("split", [Calculator.object(self), counts])
+    func share(selecting counts: [Int], people: Int = 1) -> Amounts? {
+        try? Calculator.call("split", [Calculator.object(self), counts, people])
     }
 }
 
@@ -67,6 +79,18 @@ struct Amounts: Codable {
     let discount: Int
     let rounding: Int?
     let total: Int
+    let shares: [Int]?
+    let itemDiscounts: [Int]?
+
+    var sharePrices: [Int] {
+        guard let first = shares?.first, let last = shares?.last else { return [] }
+        return first == last ? [first] : [first, last]
+    }
+
+    func shareLabel(_ price: Int) -> String {
+        let count = shares?.filter { $0 == price }.count ?? 0
+        return L("perPerson") + " ×\(count)"
+    }
 }
 
 struct SavedSelection: Codable, Identifiable {
@@ -87,9 +111,12 @@ struct SavedSelection: Codable, Identifiable {
     static func save(_ bill: Receipt, counts: [Int], amounts: Amounts) throws {
         var snapshot = bill
         snapshot.rounding = amounts.rounding
+        snapshot.discount = amounts.discount - (amounts.itemDiscounts?.reduce(0,+) ?? 0)
+        let selected = amounts.shares != nil && counts.allSatisfy { $0 == 0 } ? bill.items.map(\.quantity) : counts
         snapshot.items = bill.items.indices.compactMap { i in
-            guard counts[i] > 0 else { return nil }
-            return Dish(name: bill.items[i].name, quantity: counts[i], amount: amounts.lines[i])
+            guard selected[i] > 0 else { return nil }
+            return Dish(name: bill.items[i].name, quantity: selected[i], amount: amounts.lines[i],
+                        discount: amounts.itemDiscounts?[i])
         }
         var entries = try load()
         entries.append(SavedSelection(id: UUID(), date: Date(), bill: snapshot, amounts: amounts))

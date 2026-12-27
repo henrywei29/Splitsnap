@@ -34,6 +34,9 @@
 "tax" = "税額";
 "service" = "サービス料・チップ";
 "discount" = "割引";
+"itemDiscount" = "商品割引";
+"people" = "割り勘の人数";
+"perPerson" = "1人あたり";
 "rounding" = "端数調整";
 "total" = "お支払い額";
 "original" = "元の写真";

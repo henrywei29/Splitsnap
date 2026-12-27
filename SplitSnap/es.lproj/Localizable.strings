@@ -34,6 +34,9 @@
 "tax" = "Impuesto";
 "service" = "Servicio y propina";
 "discount" = "Descuento";
+"itemDiscount" = "Dto. por plato";
+"people" = "Personas";
+"perPerson" = "Por persona";
 "rounding" = "Redondeo";
 "total" = "Total a pagar";
 "original" = "Foto original";

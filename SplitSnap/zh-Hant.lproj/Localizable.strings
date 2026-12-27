@@ -33,7 +33,10 @@
 "includedTax" = "已含稅";
 "tax" = "稅費";
 "service" = "服務費及小費";
-"discount" = "優惠";
+"discount" = "折扣";
+"itemDiscount" = "單品折扣";
+"people" = "平分人數";
+"perPerson" = "每人應付";
 "rounding" = "取整調整";
 "total" = "應付合計";
 "original" = "查看收據原圖";

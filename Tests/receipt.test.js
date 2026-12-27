@@ -2,6 +2,100 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {parseReceipt, split} = require('../SplitSnap/Receipt.js');
 
+const weighted = 'Name Quantity Price Amount\nSpicy Pot\n0.435 58.00 RM25.23\nSubtotal RM25.2\n3\n';
+test('promo under a quantity and barcode row, then stacked card discounts',()=>{
+    const r=parseReceipt('3X 12345678 10.35SR\nNoodles @3.45\nITEM PROMO @2.89 -1.68\n1X 23456789 12.00SR\nFruit\nMEMBER DISC -2.00\n@10.00\nSTORE CARD DISC -0.50\n@9.50\nSUB-TOTAL 18.17\nTotal 18.17');
+    assert.deepEqual(r.items.map(i=>i.name),['Noodles','Fruit']);
+    assert.equal(split(r,[1,0]).total,289);
+    assert.equal(split(r,[0,1]).total,950);
+});
+test('printed inline savings and weight rows',()=>{
+    const r=parseReceipt('Rice\n1 X 11.50 (DISC: 1.60) 9.90 S\nPrawns\n1.36 X 55.00 74.80 Z\nSubtotal 84.70\nTotal 84.70');
+    assert.equal(split(r,[1,0]).discount,160);
+    assert.equal(split(r,[1,1]).total,8470);
+    assert.deepEqual(r.items.map(i=>i.name),['Rice','Prawns']);
+});
+test('multibuy and negative promotion lines under items',()=>{
+    const r=parseReceipt('Snack\n2PC @ 7.99 15.98 T\nSTAT-BUY 2@RM 13 -2.98\nTea 4.20 T\nSTAT-PROMO SPECIAL -0.70\nTotal 16.50');
+    assert.equal(split(r,[2,0]).total,1300);
+    assert.equal(split(r,[0,1]).total,350);
+});
+test('discount on GST exclusive unit price, do not count quantity summary',()=>{
+    const r=parseReceipt('ITEM QTY RSP RSP AMOUNT\n123456 1 40.00 42.16 42.40\nSR: Meal\nTOT QTY: 1 42.16\n(EXCLUDED GST) SUB TOTAL : 40.00\nDISCOUNT : 4.00\nTOTAL GST : 2.16\nROUNDING : -0.01\nTOTAL : 38.15');
+    assert.equal(r.items.length,1);
+    assert.equal(split(r,[1]).total,3815);
+});
+test('weighed meal, wrapped subtotal and bilingual voucher count once',()=>{
+    const r=parseReceipt(weighted+'优惠Voucher 5% -RM1.26\nTotal Accounts RM23.97\nReceivable\nQR code payment RM23.97');
+    assert.deepEqual(r.items,[{name:'Spicy Pot',quantity:1,amount:2523}]);
+    assert.equal(r.discountRate,50000);
+    assert.equal(r.discount,126);
+    assert.equal(split(r,[1]).total,2397);
+    assert.equal(r.printed,2397);
+});
+test('damaged voucher label with signed price and split currency digits',()=>{
+    const r=parseReceipt('Name Quant i ty price Amount\nSpicy Pot\n0.435 58.00 RM25.23\nSubtota I RM25,2\n3\n5% -RMI .26\nTotal Accounts\nReceivable\nQR code payment RM23,97');
+    assert.equal(r.items[0].name,'Spicy Pot');
+    assert.equal(split(r,[1]).total,2397);
+});
+test('split the bill if empty, otherwise the selected portions, distribute cents exactly',()=>{
+    const r=parseReceipt('2x Tea RM10.00\nLunch RM15.23\nSubtotal RM25.23\nVoucher 5%\nTotal RM23.97');
+    assert.equal(split(r,[0,0]).total,0);
+    assert.deepEqual(split(r,[0,0],3).shares,[799,799,799]);
+    assert.deepEqual(split(r,[2,1],2).shares,[1199,1198]);
+    assert.deepEqual(split(r,[1,0],2).shares,[238,237]);
+    assert.throws(()=>split(r,[1,1],0));
+    assert.throws(()=>split(r,[1,1],2.5));
+});
+// Malaysian POS layouts adapted from SROIE and delivery receipts, using synthetic prices.
+for(const label of ['Voucher RM -2.00','Baucar (2.00)','Diskaun 10%','Coupon 10.00%\nRM2.00-',
+                     'Total Discount RM2.00','折扣券 -2.00','10% OFF','優惠券 RM2.00']){
+    test('bill discount '+label.replace('\n',' '),()=>{
+        const r=parseReceipt('Rice 8.00\nCurry 12.00\nSubtotal 20.00\n'+label+'\nTotal 18.00');
+        assert.equal(split(r,[1,1]).total,1800);
+        assert.equal(split(r,[1,0]).discount,80);
+    });
+}
+test('per-item deductions do not leak to other items or repeat in the summary',()=>{
+    const r=parseReceipt('2x Tea 10.00\nDiscount RM-2.00\nCake 10.00\nDiscount RM-1.00\nSubtotal 17.00\nTotal Discount 3.00\nTotal 17.00');
+    assert.equal(split(r,[1,0]).discount,100);
+    assert.equal(split(r,[0,1]).discount,100);
+    assert.equal(split(r,[2,1]).total,1700);
+});
+test('stack a voucher on the remaining price after member discounts',()=>{
+    const r=parseReceipt('Tea 10.00\nMember Discount -1.00\nCake 20.00\nSubtotal 29.00\nVoucher 10% -2.90\nTotal 26.10');
+    assert.equal(split(r,[1,0]).total,810);
+    assert.equal(split(r,[0,1]).total,1800);
+    assert.equal(split(r,[1,1]).total,2610);
+});
+test('item promo uses final saving, ignores summary and voucher tender',()=>{
+    const r=parseReceipt('Milk 15.56\nITEM PROMO @12.99 -2.57\nTea 7.00\nTotal 19.99\nVoucher payment 10.00\nCash 9.99\nDiscount summary\nDiscount 2.57');
+    assert.equal(split(r,[1,0]).total,1299);
+    assert.equal(split(r,[0,1]).total,700);
+});
+test('no repeat discount on a net price or zero percent',()=>{
+    for(const d of ['Discount 7.20','DISCOUNT 0.00 %: 26.90','Voucher ID 1234']){
+        const r=parseReceipt('Lunch 26.90\nSubtotal 26.90\n'+d+'\nTotal 26.90');
+        assert.equal(split(r,[1]).total,2690);
+    }
+});
+test('printed saving beats a restricted percentage and includes adjustment',()=>{
+    const r=parseReceipt('Food 120.60\nSUB-TOTAL 120.60\nDISCOUNT 20.00 % 16.76\nADJUSTMENT 0.01\nTotal 103.85');
+    assert.equal(split(r,[1]).discount,1676);
+    assert.equal(split(r,[1]).total,10385);
+});
+test('editing item and bill rates recalculates from the latest prices',()=>{
+    const r=parseReceipt('Tea 10.00\nItem Discount 10%\nRice 20.00\nSubtotal 29.00\nVoucher 5%');
+    r.items[0].amount=2000;
+    assert.equal(split(r,[1,1]).discount,390);
+    assert.equal(split(r,[0,1]).discount,100);
+});
+test('apply SST on net when the printed tax is on discounted food',()=>{
+    const r=parseReceipt('Lunch 30.00\nTea 10.00\nSubtotal 40.00\nDiscount 10% -4.00\nSST 6% 2.16\nTotal 38.16');
+    assert.equal(split(r,[1,0]).tax,162);
+    assert.equal(split(r,[1,1]).total,3816);
+});
+
 // Synthetic layouts based on Malaysian SROIE receipts and HASiL's restaurant examples.
 // https://github.com/jsdnrs/ICDAR2019-SROIE
 // https://www.hasil.gov.my/wp-content/uploads/lhdn-garis-panduan-spesifik-e-invois.pdf

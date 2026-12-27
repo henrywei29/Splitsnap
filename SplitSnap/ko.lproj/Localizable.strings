@@ -34,6 +34,9 @@
 "tax" = "세금";
 "service" = "서비스료 및 팁";
 "discount" = "할인";
+"itemDiscount" = "상품 할인";
+"people" = "나눌 인원";
+"perPerson" = "1인당";
 "rounding" = "반올림 조정";
 "total" = "낼 금액";
 "original" = "원본 사진";

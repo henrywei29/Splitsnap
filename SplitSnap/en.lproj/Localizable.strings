@@ -34,6 +34,9 @@
 "tax" = "Tax";
 "service" = "Service & tip";
 "discount" = "Discount";
+"itemDiscount" = "Item discount";
+"people" = "Split evenly";
+"perPerson" = "Per person";
 "rounding" = "Rounding";
 "total" = "Total due";
 "original" = "Original photo";

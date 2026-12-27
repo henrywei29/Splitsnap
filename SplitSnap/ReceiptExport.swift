@@ -2,20 +2,20 @@ import SwiftUI
 import Photos
 
 enum ReceiptExport {
-    @MainActor static func save(_ bill: Receipt, chosen: [Int]) async throws {
+    @MainActor static func save(_ bill: Receipt, chosen: [Int], people: Int = 1) async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw Calculator.Failure.invalidData }
-        let image = try render(bill, chosen: chosen)
+        let image = try render(bill, chosen: chosen, people: people)
         try await PHPhotoLibrary.shared().performChanges {
             PHAssetChangeRequest.creationRequestForAsset(from: image)
         }
     }
 
-    @MainActor static func render(_ bill: Receipt, chosen: [Int]) throws -> UIImage {
-        guard let share = bill.share(selecting: chosen),
+    @MainActor static func render(_ bill: Receipt, chosen: [Int], people: Int = 1) throws -> UIImage {
+        guard let share = bill.share(selecting: chosen, people: people),
               let all = bill.share(selecting: bill.items.map(\.quantity)) else { throw Calculator.Failure.invalidData }
         let hasSelection = chosen.contains { $0 > 0 }
-        let amounts = hasSelection ? share : all
+        let amounts = hasSelection || people > 1 ? share : all
         let blue = Color(red: 0.02, green: 0.32, blue: 0.74)
         let page = VStack(alignment: .leading, spacing: 16) {
             HStack {
@@ -47,6 +47,9 @@ enum ReceiptExport {
                                 Text(bill.money(item.amount)).monospacedDigit().fixedSize()
                                     .frame(minWidth: 84, alignment: .trailing)
                             }.fontWeight(selected ? .semibold : .regular)
+                            if item.saving > 0 {
+                                row(L("itemDiscount"), bill.money(-item.saving)).font(.caption)
+                            }
                             if selected && chosen[i] < item.quantity {
                                 row(L("selectedPart") + "  ×\(chosen[i])", bill.money(share.lines[i]))
                                     .font(.subheadline.bold())
@@ -65,12 +68,15 @@ enum ReceiptExport {
             }
             row(L("subtotal"), bill.money(amounts.subtotal))
             row(bill.taxLabel, bill.money(amounts.tax))
+            row(bill.discountLabel, bill.money(-amounts.discount))
             if amounts.service > 0 { row(bill.serviceLabel, bill.money(amounts.service)) }
-            if amounts.discount > 0 { row(L("discount"), bill.money(-amounts.discount)) }
             if let rounding = amounts.rounding { row(L("rounding"), bill.money(rounding)) }
             row(L(hasSelection ? "selectedDue" : "bill"), bill.money(amounts.total))
                 .font(.title3.bold()).foregroundStyle(.white)
                 .padding(16).background(blue, in: RoundedRectangle(cornerRadius: 14))
+            ForEach(amounts.sharePrices, id: \.self) { price in
+                row(amounts.shareLabel(price), bill.money(price)).font(.headline).foregroundStyle(blue)
+            }
         }
         .padding(24).frame(width: 430, alignment: .leading).background(.white)
         .environment(\.colorScheme, .light).environment(\.dynamicTypeSize, .large)

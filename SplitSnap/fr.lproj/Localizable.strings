@@ -34,6 +34,9 @@
 "tax" = "Taxes";
 "service" = "Service et pourboire";
 "discount" = "Remise";
+"itemDiscount" = "Remise article";
+"people" = "Personnes";
+"perPerson" = "Par personne";
 "rounding" = "Arrondi";
 "total" = "À payer";
 "original" = "Photo originale";

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SimulatorCheck: View {
-    private let mode = ["-history", "-closing", "-settings", "-review", "-rates", "-system"].first {
+    private let mode = ["-history", "-closing", "-settings", "-review", "-rates", "-system", "-discount"].first {
         ProcessInfo.processInfo.arguments.contains($0)
     } ?? "-selection"
     @AppStorage("appearance") private var appearance = Appearance.system
@@ -139,6 +139,28 @@ struct SimulatorCheck: View {
                 if mode == "-rates" { appearance = .dark }
                 bill = try JSONDecoder().decode(Receipt.self, from: Data(contentsOf: sushi))
                 result = "PASS persisted light preference, editor appearance \(appearance.rawValue)"
+            } else if mode == "-discount" {
+                let text = "Name Quantity Price Amount\nSpicy Pot\n0.435 58.00 RM25.23\nSubtotal RM25.2\n3\n优惠Voucher 5% -RM1.26\nTotal Accounts RM23.97\nReceivable\nQR code payment RM23.97"
+                let pot: Receipt = try Calculator.call("parseReceipt", [text])
+                let counts = pot.emptySelection
+                guard pot.items.count == 1, pot.discountRate == 50000, pot.total == 2397,
+                      let third = pot.share(selecting: counts, people: 3), third.discount == 126,
+                      third.shares == [799,799,799],
+                      pot.share(selecting: [1], people: 2)?.shares == [1199,1198] else {
+                    throw Calculator.Failure.invalidData
+                }
+                try SavedSelection.save(pot, counts: counts, amounts: third)
+                let saved = try SavedSelection.load().last
+                guard saved?.amounts.shares == third.shares, saved?.bill.items.count == 1,
+                      saved?.bill.total == 2397 else { throw Calculator.Failure.invalidData }
+                let combo: Receipt = try Calculator.call("parseReceipt", ["Tea 10.00\nItem Discount 10%\nRice 20.00\nSubtotal 29.00\nVoucher 5%"])
+                guard combo.share(selecting: [1,0], people: 2)?.shares == [428,427] else {
+                    throw Calculator.Failure.invalidData
+                }
+                let image = try ReceiptExport.render(pot, chosen: counts, people: 2)
+                try image.pngData()?.write(to: folder.appending(path: "split-two.png"))
+                bill = pot
+                result = "PASS voucher 1.26, net 23.97, 3-way, 2-way, item and bill discounts, history and export"
             } else if mode == "-history" {
                 let entries = try SavedSelection.load()
                 guard entries.count == 1, entries.first?.amounts.total == 1924,

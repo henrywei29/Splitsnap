@@ -4,6 +4,7 @@ struct SplitView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var bill: Receipt
     @State private var chosen: [Int]
+    @State private var people = 1
     @State private var savedCounts: [Int]?
     @State private var editing = false
     @State private var history = false
@@ -19,8 +20,9 @@ struct SplitView: View {
     }
 
     var body: some View {
-        let amounts = bill.share(selecting: chosen)
-        let empty = !chosen.contains { $0 > 0 }
+        let amounts = bill.share(selecting: chosen, people: people)
+        let noItems = !chosen.contains { $0 > 0 }
+        let empty = noItems && people == 1
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
@@ -38,7 +40,7 @@ struct SplitView: View {
                         HStack {
                             Text(L("choose")).font(.headline).foregroundStyle(.secondary)
                             Spacer()
-                            Button(L("reset")) { chosen = bill.emptySelection }.disabled(empty)
+                            Button(L("reset")) { chosen = bill.emptySelection; people = 1 }.disabled(empty)
                         }.padding(.horizontal, 4).padding(.top, 6)
                         VStack(spacing: 0) {
                             ForEach(bill.items.indices, id: \.self) { i in
@@ -46,7 +48,7 @@ struct SplitView: View {
                                 dish(i, share: amounts.lines[i])
                             }
                         }.padding(.horizontal, 13).card()
-                        Breakdown(bill: bill, amounts: amounts)
+                        Breakdown(bill: bill, amounts: amounts, people: $people, fullBill: noItems && people > 1)
                     } else {
                         Text(L("calcError")).foregroundStyle(.orange)
                     }
@@ -60,7 +62,7 @@ struct SplitView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     if let amounts {
-                        Text(L("total") + "  " + bill.money(amounts.total)).font(.headline).monospacedDigit()
+                        Text(L(noItems && people > 1 ? "bill" : "total") + "  " + bill.money(amounts.total)).font(.headline).monospacedDigit()
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -79,7 +81,7 @@ struct SplitView: View {
                         } catch {
                             notice = "historyError"
                         }
-                    }.disabled(saved || empty || bill.subtotal == 0 || bill.discount > bill.subtotal || amounts.total < 0)
+                    }.disabled(saved || empty || bill.subtotal == 0 || amounts.total < 0)
                         .opacity(empty ? 0.48 : 1)
                 }
             }
@@ -103,10 +105,13 @@ struct SplitView: View {
             }
         }
         .onChange(of: chosen) { _, _ in savedCounts = nil }
+        .onChange(of: people) { _, _ in savedCounts = nil }
         .sheet(isPresented: $editing) {
             BillEditor(receipt: bill, photo: photo) { updated in
                 bill = updated
                 chosen = updated.emptySelection
+                people = 1
+                savedCounts = nil
             }
         }
         .sheet(isPresented: $history) { HistoryView() }
@@ -125,7 +130,12 @@ struct SplitView: View {
                 HStack(spacing: 10) {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(.title3).foregroundStyle(selected ? Color.action : Color.secondary)
-                    Text(item.name).multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.name).multilineTextAlignment(.leading)
+                        if item.saving > 0 {
+                            Label(bill.money(-item.saving), systemImage: "tag.fill").font(.caption).foregroundStyle(Color.action)
+                        }
+                    }
                     Spacer(minLength: 0)
                     Text("×\(item.quantity)").font(.subheadline)
                         .padding(.horizontal, 10).frame(minHeight: 32).background(Color.page, in: Capsule())
@@ -168,10 +178,11 @@ struct SplitView: View {
     private func save() {
         let snapshot = bill
         let selection = chosen
+        let count = people
         saving = true
         Task {
             do {
-                try await ReceiptExport.save(snapshot, chosen: selection)
+                try await ReceiptExport.save(snapshot, chosen: selection, people: count)
                 notice = "saved"
             } catch { notice = "saveError" }
             saving = false
@@ -196,6 +207,9 @@ struct HistoryView: View {
                             VStack(spacing: 10) {
                                 ForEach(entry.bill.items) { item in
                                     LabeledContent(item.name + " ×\(item.quantity)", value: entry.bill.money(item.amount))
+                                    if item.saving > 0 {
+                                        LabeledContent(L("itemDiscount"), value: entry.bill.money(-item.saving)).font(.caption)
+                                    }
                                 }
                                 Breakdown(bill: entry.bill, amounts: entry.amounts)
                             }.padding(.top, 12)
@@ -205,6 +219,9 @@ struct HistoryView: View {
                                     Text(entry.date.formatted(date: .abbreviated, time: .standard))
                                         .font(.caption).foregroundStyle(.secondary)
                                     Spacer()
+                                    if let shares = entry.amounts.shares {
+                                        Label("\(shares.count)", systemImage: "person.2").font(.subheadline)
+                                    }
                                     Text(entry.bill.money(entry.amounts.total)).bold()
                                 }
                                 Text(entry.bill.items.map(\.name).joined(separator: " · ")).lineLimit(1)
@@ -242,6 +259,8 @@ private extension View {
 private struct Breakdown: View {
     let bill: Receipt
     let amounts: Amounts
+    var people: Binding<Int>? = nil
+    var fullBill = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -249,11 +268,28 @@ private struct Breakdown: View {
                 line(L("subtotal"), amounts.subtotal)
                 Divider()
                 line(bill.taxLabel, amounts.tax)
+                Divider()
+                line(bill.discountLabel, -amounts.discount)
                 if !bill.serviceRates.isEmpty { Divider(); line(bill.serviceLabel, amounts.service) }
-                if bill.discount > 0 { Divider(); line(L("discount"), -amounts.discount) }
                 if let rounding = amounts.rounding { Divider(); line(L("rounding"), rounding) }
             }.padding(.horizontal, 16).card()
-            line(L("total"), amounts.total).font(.headline).padding(.horizontal, 16).card()
+            VStack(spacing: 0) {
+                line(L(fullBill ? "bill" : "total"), amounts.total).font(.headline)
+                if let people {
+                    Divider()
+                    Stepper(value: people, in: 1...99) {
+                        HStack {
+                            Text(L("people"))
+                            Spacer()
+                            Text("\(people.wrappedValue)").monospacedDigit()
+                        }
+                    }.frame(minHeight: 52)
+                }
+                ForEach(amounts.sharePrices, id: \.self) { price in
+                    Divider()
+                    line(amounts.shareLabel(price), price).font(.headline).foregroundStyle(Color.action)
+                }
+            }.padding(.horizontal, 16).card()
         }
     }
 
