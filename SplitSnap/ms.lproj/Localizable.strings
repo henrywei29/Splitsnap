@@ -4,6 +4,9 @@
 "ok" = "OK";
 "retryHelp" = "Pastikan nama dan harga jelas atau pilih foto lain.";
 "settings" = "Tetapan";
+"appearance" = "Penampilan";
+"light" = "Cerah";
+"dark" = "Gelap";
 "aim" = "Letakkan resit dalam bingkai";
 "denied" = "Benarkan kamera atau pilih foto";
 "noCamera" = "Kamera tiada. Pilih foto.";

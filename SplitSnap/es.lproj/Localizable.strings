@@ -4,6 +4,9 @@
 "ok" = "Aceptar";
 "retryHelp" = "Enfoca los platos y precios o elige otra foto.";
 "settings" = "Ajustes";
+"appearance" = "Apariencia";
+"light" = "Claro";
+"dark" = "Oscuro";
 "aim" = "Encuadra el recibo";
 "denied" = "Permite la cámara o elige una foto";
 "noCamera" = "Sin cámara. Elige una foto.";

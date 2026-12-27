@@ -4,6 +4,9 @@
 "ok" = "OK";
 "retryHelp" = "Cadrez les plats et les prix ou choisissez une photo nette.";
 "settings" = "Réglages";
+"appearance" = "Apparence";
+"light" = "Clair";
+"dark" = "Sombre";
 "aim" = "Cadrez le ticket";
 "denied" = "Autorisez la caméra ou choisissez une photo";
 "noCamera" = "Caméra indisponible. Choisissez une photo.";

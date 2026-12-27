@@ -4,6 +4,9 @@
 "ok" = "OK";
 "retryHelp" = "Focus on names and prices or import a clear photo.";
 "settings" = "Settings";
+"appearance" = "Appearance";
+"light" = "Light";
+"dark" = "Dark";
 "aim" = "Fit the receipt in the frame";
 "denied" = "Allow camera access or choose a photo";
 "noCamera" = "Camera unavailable. Choose a photo.";

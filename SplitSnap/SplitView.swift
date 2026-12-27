@@ -213,6 +213,7 @@ struct HistoryView: View {
                     }
                 }.padding()
             }
+            .background(Color.page)
             .navigationTitle(L("history")).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button(L("done")) { dismiss() } }
             .task {

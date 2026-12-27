@@ -71,7 +71,9 @@ jobs:
           DOCS="$(xcrun simctl get_app_container "$UDID" "$ID" data)/Documents"
           mkdir -p "$DOCS" previews
           cp Tests/SampleReceipt.png "$DOCS/"
-          for mode in selection history closing review rates; do
+          xcrun simctl ui "$UDID" appearance light
+          for mode in selection history closing settings review rates system; do
+            if [ "$mode" = rates ]; then xcrun simctl ui "$UDID" appearance light; fi
             xcrun simctl launch --terminate-running-process "$UDID" "$ID" "-$mode"
             for i in {1..80}; do
               if test -f "$DOCS/$mode.txt"; then break; fi
@@ -80,6 +82,11 @@ jobs:
             cat "$DOCS/$mode.txt"
             sleep 7
             xcrun simctl io "$UDID" screenshot "previews/$mode.png"
+            if [ "$mode" = selection ]; then
+              xcrun simctl ui "$UDID" appearance dark
+              sleep 4
+              xcrun simctl io "$UDID" screenshot previews/selection-dark.png
+            fi
             if [ "$mode" = closing ]; then
               sleep 8
               xcrun simctl io "$UDID" screenshot previews/closing-settled.png

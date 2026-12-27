@@ -16,15 +16,29 @@ func L(_ key: String) -> String {
 }
 
 extension Color {
-    static let page = Color(white: 0.065)
-    static let panel = Color(white: 0.145)
-    static let action = Color(red: 0.02, green: 0.56, blue: 1)
+    static let page = Color(uiColor: .systemGroupedBackground)
+    static let panel = Color(uiColor: .secondarySystemGroupedBackground)
+    static let action = Color(uiColor: .systemBlue)
+}
+
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
 }
 
 @main
 struct SplitSnapApp: App {
+    @AppStorage("appearance") private var appearance = Appearance.system
+
     var body: some Scene {
-        WindowGroup { Scanner().preferredColorScheme(.dark).tint(.action) }
+        WindowGroup { Scanner().preferredColorScheme(appearance.scheme).tint(.action) }
     }
 }
 
@@ -48,10 +62,11 @@ struct Scanner: View {
     }
 
     var body: some View {
+        let surface = Color(uiColor: .systemBackground)
         ZStack {
-            Color.black.ignoresSafeArea()
-            Viewfinder(session: camera.session).ignoresSafeArea()
-            LinearGradient(colors: [.black.opacity(0.75), .clear, .clear, .black.opacity(0.92)],
+            surface.ignoresSafeArea()
+            Viewfinder(session: camera.session).ignoresSafeArea().opacity(camera.status == .ready ? 1 : 0)
+            LinearGradient(colors: [surface.opacity(0.85), .clear, .clear, surface.opacity(0.94)],
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
             Group {
                 if #available(iOS 26.0, *) {
@@ -64,7 +79,7 @@ struct Scanner: View {
                 Color.black.opacity(0.76).ignoresSafeArea()
                 VStack(spacing: 20) {
                     ProgressView().controlSize(.large).tint(.white)
-                    Text(L("reading")).font(.headline)
+                    Text(L("reading")).font(.headline).foregroundStyle(.white)
                     Button(L("cancel")) { work?.cancel(); work = nil; image = nil }
                 }
             }
@@ -86,7 +101,7 @@ struct Scanner: View {
             Button(L("ok"), role: .cancel) {}
         } message: { Text(L("retryHelp")) }
         .sheet(isPresented: $history) { HistoryView() }
-        .sheet(isPresented: $settings) { LanguageSettings() }
+        .sheet(isPresented: $settings) { AppSettings() }
         .sheet(isPresented: Binding(get: { receipt != nil }, set: { if !$0 { receipt = nil; image = nil } })) {
             if let receipt {
                 SplitView(receipt: receipt, photo: image)
@@ -111,11 +126,11 @@ struct Scanner: View {
             if camera.status == .ready {
                 FramingCorners().stroke(.white.opacity(0.95), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .padding(.horizontal, 34).padding(.vertical, 24)
-                Text(L("aim")).font(.subheadline.weight(.medium))
+                Text(L("aim")).font(.subheadline.weight(.medium)).foregroundStyle(.white)
                     .padding(.horizontal, 16).padding(.vertical, 9)
                     .background(.black.opacity(0.52), in: Capsule())
             } else if camera.status == .starting {
-                ProgressView().tint(.white)
+                ProgressView().tint(.primary)
             } else {
                 VStack(spacing: 16) {
                     Image(systemName: "camera.fill").font(.largeTitle)
@@ -136,6 +151,7 @@ struct Scanner: View {
                         Button { camera.select(factor) } label: {
                             Text(factor == 0.5 ? "0.5×" : "\(Int(factor))×")
                                 .font(.subheadline.bold()).monospacedDigit()
+                                .foregroundStyle(camera.zoom == factor ? Color.white : Color.primary)
                                 .frame(width: 45, height: 45)
                                 .background(camera.zoom == factor ? Color.action : .clear, in: Circle())
                         }
@@ -144,8 +160,8 @@ struct Scanner: View {
             }
             ZStack {
                 Button { camera.capture() } label: {
-                    Circle().fill(.white).padding(6)
-                        .overlay(Circle().strokeBorder(.white, lineWidth: 3))
+                    Circle().fill(Color.primary).padding(6)
+                        .overlay(Circle().strokeBorder(Color.primary, lineWidth: 3))
                         .frame(width: 80, height: 80)
                 }.accessibilityLabel(L("capture")).disabled(camera.status != .ready)
                     .opacity(camera.status == .ready ? 1 : 0.32)
@@ -165,7 +181,7 @@ struct Scanner: View {
                     }
                 }.padding(.horizontal, 22)
             }.padding(.top, 26).padding(.bottom, 22)
-        }.foregroundStyle(.white)
+        }.foregroundStyle(Color.primary)
     }
 
     private func scan(data: Data? = nil, item: PhotosPickerItem? = nil) {
@@ -216,13 +232,21 @@ private struct FramingCorners: Shape {
     }
 }
 
-private struct LanguageSettings: View {
+private struct AppSettings: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("language") private var language = ""
+    @AppStorage("appearance") private var appearance = Appearance.system
 
     var body: some View {
         NavigationStack {
             List {
+                Section(L("appearance")) {
+                    Picker(L("appearance"), selection: $appearance) {
+                        ForEach(Appearance.allCases, id: \.self) { option in
+                            Text(L(option.rawValue)).tag(option)
+                        }
+                    }.pickerStyle(.segmented)
+                }
                 Section(L("language")) {
                     ForEach([""] + languages.map { $0.0 }, id: \.self) { code in
                         Button {
@@ -239,6 +263,6 @@ private struct LanguageSettings: View {
             }
             .navigationTitle(L("settings"))
             .toolbar { Button(L("done")) { dismiss() } }
-        }.id(language)
+        }.id(language).preferredColorScheme(appearance.scheme)
     }
 }

@@ -1,16 +1,19 @@
 import SwiftUI
 
 struct SimulatorCheck: View {
-    private let mode = ["-history", "-closing", "-review", "-rates"].first {
+    private let mode = ["-history", "-closing", "-settings", "-review", "-rates", "-system"].first {
         ProcessInfo.processInfo.arguments.contains($0)
     } ?? "-selection"
+    @AppStorage("appearance") private var appearance = Appearance.system
     @State private var bill: Receipt?
     @State private var history = false
     @State private var result = "Checking receipt…"
 
     var body: some View {
         Group {
-            if history {
+            if mode == "-settings" || mode == "-system" {
+                AppSettings()
+            } else if history {
                 HistoryView()
             } else if let bill, mode == "-review" || mode == "-rates" {
                 BillEditor(receipt: bill, photo: mode == "-review" ? sushiImage() : nil) { _ in }
@@ -120,9 +123,14 @@ struct SimulatorCheck: View {
                 try JSONEncoder().encode(receipt).write(to: sushi)
                 bill = receipt
                 result = "PASS Vision 5 rows, 2 teas, 6% tax, rounded 54.40, single tea 1.60"
+            } else if mode == "-settings" || mode == "-system" {
+                appearance = mode == "-settings" ? .light : .system
+                result = "PASS set appearance \(appearance.rawValue)"
             } else if mode == "-review" || mode == "-rates" {
+                guard appearance == .light else { throw Calculator.Failure.invalidData }
+                if mode == "-rates" { appearance = .dark }
                 bill = try JSONDecoder().decode(Receipt.self, from: Data(contentsOf: sushi))
-                result = "PASS loaded editor fixture"
+                result = "PASS persisted light preference, editor appearance \(appearance.rawValue)"
             } else if mode == "-history" {
                 let entries = try SavedSelection.load()
                 guard entries.count == 1, entries.first?.amounts.total == 1924,
